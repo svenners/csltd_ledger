@@ -29,7 +29,7 @@ export const config = {
   sessionMaxAgeMs: 7 * 24 * 60 * 60 * 1000, // 7 days
   allowedOrigin: process.env.ALLOWED_ORIGIN?.trim() || '',
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
-  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash-lite',
   appUrl: (process.env.APP_URL?.trim() || '').replace(/\/+$/, ''),
   googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
