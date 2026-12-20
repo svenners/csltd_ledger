@@ -79,7 +79,12 @@ const SEED_CATEGORIES: Array<{
   { code: '8200', name: 'Corporation Tax Expense', type: 'Expense', default_vat: 0, vat_treatment: 'OUTSIDE_SCOPE', description: "The actual tax charge applied to the company's annual P&L." },
 ];
 
-const SEED_RULES: Array<{ pattern: string; category_code: string; description: string }> = [
+const SEED_RULES: Array<{
+  pattern: string;
+  category_code: string;
+  description: string;
+  priority?: number;
+}> = [
   { pattern: 'CHARGES', category_code: '7500', description: 'Bank fees & transaction charges' },
   { pattern: 'ALTON', category_code: '7000', description: 'Accounting & bookkeeping fees' },
   { pattern: 'barclay', category_code: '3200', description: 'Dividends paid' },
@@ -92,6 +97,19 @@ const SEED_RULES: Array<{ pattern: string; category_code: string; description: s
   { pattern: 'STANDING ORDER VIA FASTER PAYMENT TO INTERACTIVE BROK', category_code: '3200', description: 'Dividends paid' },
   { pattern: 'CSLTD', category_code: '3200', description: 'Dividends paid' },
   { pattern: 'NUKA', category_code: '4020', description: 'Rest of World revenue' },
+  // Additional rules from live v1 backup (2026-12-20)
+  { pattern: 'FASTHOSTS', category_code: '7110', description: 'Website, domain & hosting' },
+  { pattern: 'GOOGLE', category_code: '7100', description: 'Software & SaaS subscriptions' },
+  { pattern: 'INVIDEO INNOVATION', category_code: '7100', description: 'Software & SaaS subscriptions (generalized)' },
+  { pattern: 'TRANSFER TO CHARLTON SHAW LTD', category_code: '1205', description: 'Transfer to GBP savings account', priority: 50 },
+  { pattern: 'CHARLTON SHAW', category_code: '3200', description: 'Dividends paid', priority: 100 },
+  { pattern: 'SHAUN HENRY', category_code: '3200', description: 'Dividends paid' },
+  { pattern: 'REGULAR TRANSFER PAYMENT TO ACCOUNT 090666 41877835, MANDATE NO 79', category_code: '1205', description: 'Regular transfer to GBP savings account' },
+  { pattern: 'TRANSFER TO BUSINESS SAVINGS ACCOUNT', category_code: '1205', description: 'Transfer to GBP savings account' },
+  { pattern: 'MICROSOFT', category_code: '7100', description: 'Software & SaaS subscriptions (generalized)' },
+  { pattern: 'FOREIGN CURRENCY CONVERSION FEE', category_code: '7500', description: 'Bank fees & transaction charges' },
+  { pattern: 'SHAUN FITZGERALD', category_code: '3200', description: 'Dividends paid' },
+  { pattern: 'CARRD', category_code: '7100', description: 'Software & SaaS subscriptions (generalized)' },
 ];
 
 export function initDatabase(dbPath: string = config.databasePath): Database.Database {
@@ -396,6 +414,35 @@ function runMigrations(db: Database.Database): void {
         }
       },
     },
+    {
+      version: 4,
+      name: 'import_remaining_v1_mapping_rules',
+      run: (targetDb: Database.Database) => {
+        const getCatId = targetDb.prepare('SELECT id FROM categories WHERE code = ?');
+        const findRule = targetDb.prepare(
+          'SELECT id FROM mapping_rules WHERE UPPER(TRIM(pattern)) = UPPER(TRIM(?))'
+        );
+        const insRule = targetDb.prepare(`
+          INSERT INTO mapping_rules (pattern, category_id, match_type, description, priority)
+          VALUES (?, ?, 'contains', ?, ?)
+        `);
+        const updRule = targetDb.prepare(
+          'UPDATE mapping_rules SET category_id = ?, description = ?, priority = ? WHERE id = ?'
+        );
+
+        for (const rule of SEED_RULES) {
+          const cat = getCatId.get(rule.category_code) as { id: number } | undefined;
+          if (!cat) continue;
+          const priority = rule.priority ?? 100;
+          const existing = findRule.get(rule.pattern) as { id: number } | undefined;
+          if (existing) {
+            updRule.run(cat.id, rule.description, priority, existing.id);
+          } else {
+            insRule.run(rule.pattern, cat.id, rule.description, priority);
+          }
+        }
+      },
+    },
   ];
 
   for (const m of migrations) {
@@ -420,8 +467,8 @@ function seedDefaults(db: Database.Database): void {
       VALUES (@code, @name, @type, @default_vat, @vat_treatment, @description)
     `);
     const insertRule = db.prepare(`
-      INSERT INTO mapping_rules (pattern, category_id, match_type, description)
-      VALUES (?, ?, 'contains', ?)
+      INSERT INTO mapping_rules (pattern, category_id, match_type, description, priority)
+      VALUES (?, ?, 'contains', ?, ?)
     `);
     const tx = db.transaction(() => {
       const codeToId = new Map<string, number>();
@@ -431,7 +478,7 @@ function seedDefaults(db: Database.Database): void {
       }
       for (const rule of SEED_RULES) {
         const catId = codeToId.get(rule.category_code);
-        if (catId) insertRule.run(rule.pattern, catId, rule.description);
+        if (catId) insertRule.run(rule.pattern, catId, rule.description, rule.priority ?? 100);
       }
     });
     tx();
