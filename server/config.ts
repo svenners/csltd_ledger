@@ -1,0 +1,35 @@
+import crypto from 'crypto';
+import path from 'path';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const isProd = process.env.NODE_ENV === 'production';
+
+// Use explicit SESSION_SECRET in production; fallback to ephemeral CSPRNG secret if unset.
+let sessionSecret = process.env.SESSION_SECRET?.trim() || '';
+if (!sessionSecret) {
+  sessionSecret = crypto.randomBytes(32).toString('hex');
+  if (isProd) {
+    console.warn(
+      '[config] WARNING: SESSION_SECRET is not set. Using an ephemeral secret — active sessions will reset on restart. Set SESSION_SECRET in production.'
+    );
+  }
+}
+
+export const config = {
+  isProd,
+  port: Number(process.env.PORT) || 3000,
+  host: process.env.HOST || '0.0.0.0',
+  databasePath: path.resolve(process.env.DATABASE_PATH || './data/ukledger.db'),
+  uploadsDir: path.resolve(process.env.UPLOADS_DIR || './data/uploads'),
+  sessionSecret,
+  cookieSecure: process.env.COOKIE_SECURE === 'true',
+  cookieName: 'ukledger_session',
+  sessionMaxAgeMs: 7 * 24 * 60 * 60 * 1000, // 7 days
+  allowedOrigin: process.env.ALLOWED_ORIGIN?.trim() || '',
+  geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
+  geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+  seedDemoData: process.env.SEED_DEMO_DATA === 'true',
+  maxUploadBytes: 10 * 1024 * 1024, // 10 MB
+};

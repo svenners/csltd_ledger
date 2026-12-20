@@ -1,0 +1,23 @@
+services:
+  uk-ledger:
+    build: .
+    container_name: uk-ledger
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      DATABASE_PATH: /app/data/ukledger.db
+      UPLOADS_DIR: /app/data/uploads
+      SESSION_SECRET: ${SESSION_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+    volumes:
+      - uk_ledger_data:/app/data
+
+volumes:
+  uk_ledger_data:
