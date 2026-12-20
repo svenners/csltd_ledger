@@ -15,6 +15,9 @@ services:
       ALLOWED_ORIGIN: ${ALLOWED_ORIGIN:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      APP_URL: ${APP_URL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
     volumes:
       - uk_ledger_data:/app/data

@@ -30,6 +30,9 @@ export const config = {
   allowedOrigin: process.env.ALLOWED_ORIGIN?.trim() || '',
   geminiApiKey: process.env.GEMINI_API_KEY?.trim() || '',
   geminiModel: process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash',
+  appUrl: (process.env.APP_URL?.trim() || '').replace(/\/+$/, ''),
+  googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
+  googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
   seedDemoData: process.env.SEED_DEMO_DATA === 'true',
   maxUploadBytes: 10 * 1024 * 1024, // 10 MB
 };

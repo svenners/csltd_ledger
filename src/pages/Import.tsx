@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
-import { UploadCloud, CheckCircle2, AlertTriangle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { UploadCloud, CheckCircle2, AlertTriangle, HardDrive } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import { formatGBP, formatDateUK, cn } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
 import { StatusBadge } from '../components/ui/ConfirmDialog';
+import { GoogleDriveBrowser } from '../components/GoogleDriveBrowser';
 
 interface PreviewCandidate {
   date: string;
@@ -17,6 +19,7 @@ interface PreviewCandidate {
 
 interface PreviewResponse {
   format: 'CSV' | 'XLSX' | 'PDF';
+  source?: 'upload' | 'google_drive';
   filename: string;
   fileHash: string;
   duplicateStatement: { id: number; filename: string; uploaded_at: string } | null;
@@ -29,8 +32,15 @@ interface PreviewResponse {
   candidates: PreviewCandidate[];
 }
 
+interface DriveStatus {
+  configured: boolean;
+  connected: boolean;
+  email: string | null;
+}
+
 export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
   const { notify } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [bankName, setBankName] = useState('');
   const [sortCode, setSortCode] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
@@ -38,6 +48,43 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
   const [loading, setLoading] = useState(false);
   const [committing, setCommitting] = useState(false);
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
+
+  const [driveStatus, setDriveStatus] = useState<DriveStatus | null>(null);
+  const [showDriveModal, setShowDriveModal] = useState(false);
+
+  const loadDriveStatus = () => {
+    apiRequest<DriveStatus>('/api/drive/status')
+      .then(setDriveStatus)
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadDriveStatus();
+  }, []);
+
+  useEffect(() => {
+    const driveParam = searchParams.get('drive');
+    if (!driveParam) return;
+    if (driveParam === 'connected') {
+      notify('Google Drive connected!', 'success');
+      loadDriveStatus();
+      setShowDriveModal(true);
+    } else if (driveParam === 'cancelled') {
+      notify('Google Drive connection cancelled.', 'info');
+    } else if (driveParam === 'error') {
+      notify('Failed to connect Google Drive. Please try again.', 'error');
+    }
+    searchParams.delete('drive');
+    setSearchParams(searchParams, { replace: true });
+  }, [searchParams]);
+
+  const applyPreview = (res: PreviewResponse) => {
+    setPreview(res);
+    if (res.bankName && !bankName) setBankName(res.bankName);
+    if (res.sortCode && !sortCode) setSortCode(res.sortCode);
+    if (res.accountNumber && !accountNumber) setAccountNumber(res.accountNumber);
+    notify(`Parsed ${res.candidates.length} rows from ${res.filename}`, 'success');
+  };
 
   const handleFile = async (file: File) => {
     setLoading(true);
@@ -52,13 +99,46 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
         method: 'POST',
         body: form,
       });
-      setPreview(res);
-      if (res.bankName && !bankName) setBankName(res.bankName);
-      if (res.sortCode && !sortCode) setSortCode(res.sortCode);
-      if (res.accountNumber && !accountNumber) setAccountNumber(res.accountNumber);
-      notify(`Parsed ${res.candidates.length} rows from ${res.filename}`, 'success');
+      applyPreview(res);
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Import preview failed.', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleDriveButton = async () => {
+    if (!driveStatus?.configured) {
+      notify('Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to .env on your server to enable Google Drive.', 'info');
+      return;
+    }
+    if (driveStatus.connected) {
+      setShowDriveModal(true);
+      return;
+    }
+    try {
+      const { url } = await apiRequest<{ url: string }>('/api/drive/auth-url');
+      window.location.href = url;
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not start Google Drive sign-in.', 'error');
+    }
+  };
+
+  const handleDriveSelect = async (fileId: string, fileName: string) => {
+    setLoading(true);
+    setPreview(null);
+    try {
+      const res = await apiRequest<PreviewResponse>('/api/drive/preview', {
+        method: 'POST',
+        body: JSON.stringify({
+          fileId,
+          sort_code: sortCode.trim() || null,
+          account_number: accountNumber.trim() || null,
+        }),
+      });
+      applyPreview(res);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : `Failed to load ${fileName} from Drive.`, 'error');
     } finally {
       setLoading(false);
     }
@@ -75,6 +155,7 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
           body: JSON.stringify({
             filename: preview.filename,
             fileFormat: preview.format,
+            source: preview.source ?? 'upload',
             fileHash: preview.fileHash,
             bankName: bankName.trim() || null,
             sortCode: sortCode.trim() || null,
@@ -104,13 +185,31 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
   return (
     <div className="space-y-5">
       <div className="rounded-lg border border-outline-variant bg-surface p-5">
-        <h2 className="text-sm font-semibold text-on-surface">Upload Bank Statement</h2>
-        <p className="mt-1 text-xs text-on-surface-variant">
-          Supports CSV and Excel (.xlsx) statements natively.
-          {pdfAiEnabled
-            ? ' PDF extraction via server-side Gemini AI is enabled.'
-            : ' PDF extraction requires GEMINI_API_KEY on the server.'}
-        </p>
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-semibold text-on-surface">Upload Bank Statement</h2>
+            <p className="mt-1 text-xs text-on-surface-variant">
+              Supports CSV and Excel (.xlsx) statements natively.
+              {pdfAiEnabled
+                ? ' PDF extraction via server-side Gemini AI is enabled.'
+                : ' PDF extraction requires GEMINI_API_KEY on the server.'}
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleDriveButton}
+            className="inline-flex items-center gap-2 rounded border border-outline-variant bg-surface px-3.5 py-2 text-xs font-medium text-on-surface hover:bg-surface-low disabled:opacity-60"
+          >
+            <HardDrive className="h-4 w-4 text-primary" />
+            {driveStatus?.connected
+              ? 'Load from Google Drive'
+              : driveStatus?.configured
+                ? 'Connect Google Drive'
+                : 'Google Drive (setup required)'}
+          </button>
+        </div>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
@@ -158,6 +257,9 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-semibold text-on-surface">{preview.filename}</h3>
                 <StatusBadge label={preview.format} />
+                {preview.source === 'google_drive' && (
+                  <StatusBadge label="Google Drive" variant="success" />
+                )}
                 {preview.reconciliationStatus === 'balanced' && (
                   <StatusBadge label="Balances Reconciled" variant="success" />
                 )}
@@ -232,6 +334,14 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
           </div>
         </div>
       )}
+
+      <GoogleDriveBrowser
+        open={showDriveModal}
+        onClose={() => setShowDriveModal(false)}
+        connectedEmail={driveStatus?.email ?? null}
+        onSelectFile={handleDriveSelect}
+        onDisconnected={loadDriveStatus}
+      />
     </div>
   );
 }

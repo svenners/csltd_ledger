@@ -299,6 +299,21 @@ function runMigrations(db: Database.Database): void {
         CREATE INDEX idx_statements_hash ON uploaded_statements(file_hash);
       `,
     },
+    {
+      version: 2,
+      name: 'google_drive_connections',
+      sql: `
+        CREATE TABLE drive_connections (
+          user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+          google_email TEXT,
+          access_token_enc TEXT NOT NULL,
+          refresh_token_enc TEXT,
+          expires_at INTEGER NOT NULL,
+          last_folder_id TEXT NOT NULL DEFAULT 'root',
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+      `,
+    },
   ];
 
   for (const m of migrations) {

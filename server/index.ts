@@ -10,6 +10,7 @@ import { coreRouter } from './routes/core.ts';
 import { reportsRouter } from './routes/reports.ts';
 import { invoicesRouter } from './routes/invoices.ts';
 import { importsRouter } from './routes/imports.ts';
+import { driveRouter } from './routes/drive.ts';
 import { systemRouter } from './routes/system.ts';
 
 async function startServer() {
@@ -60,6 +61,7 @@ async function startServer() {
   app.use('/api', reportsRouter);
   app.use('/api', invoicesRouter);
   app.use('/api', importsRouter);
+  app.use('/api', driveRouter);
   app.use('/api', systemRouter);
 
   // Unknown API route -> JSON 404

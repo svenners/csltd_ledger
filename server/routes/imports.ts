@@ -50,74 +50,97 @@ function detectFormat(originalname: string): 'CSV' | 'XLSX' | 'PDF' {
   return 'CSV';
 }
 
+export async function previewStatementFile(params: {
+  filePath: string;
+  originalname: string;
+  mappingJson?: string;
+  sortCode?: string | null;
+  accountNumber?: string | null;
+}) {
+  const db = getDb();
+  const format = detectFormat(params.originalname);
+  const fileHash = sha256File(params.filePath);
+  const existingStatement = db
+    .prepare('SELECT id, filename, uploaded_at FROM uploaded_statements WHERE file_hash = ?')
+    .get(fileHash) as { id: number; filename: string; uploaded_at: string } | undefined;
+
+  if (format === 'PDF') {
+    const extracted = await parseBankPdfWithGemini(params.filePath);
+    const candidates = extracted.transactions.map((t) => {
+      const matched = db
+        .prepare(
+          'SELECT id FROM transactions WHERE date = ? AND amount_pence = ? AND UPPER(TRIM(description)) = UPPER(TRIM(?))'
+        )
+        .get(t.date, t.amount_pence, t.description) as { id: number } | undefined;
+      return {
+        ...t,
+        suggested_category_id: matchCategoryRule(db, t.description),
+        is_duplicate: Boolean(matched),
+        matched_transaction_id: matched?.id ?? null,
+      };
+    });
+    return {
+      format,
+      filename: path.basename(params.originalname),
+      fileHash,
+      duplicateStatement: existingStatement ?? null,
+      bankName: extracted.bankName,
+      sortCode: extracted.sortCode,
+      accountNumber: extracted.accountNumber,
+      openingBalancePence: extracted.openingBalancePence,
+      closingBalancePence: extracted.closingBalancePence,
+      reconciliationStatus: extracted.reconciliationStatus,
+      candidates,
+    };
+  }
+
+  const { headers, rows } = await readTabularFile(params.filePath, format);
+  let mapping: ColumnMapping = autoDetectMapping(headers);
+  if (params.mappingJson && params.mappingJson.trim()) {
+    try {
+      mapping = JSON.parse(params.mappingJson) as ColumnMapping;
+    } catch {
+      throw new HttpError(400, 'Invalid column mapping JSON.');
+    }
+  }
+
+  const candidates = buildCandidates(
+    db,
+    rows,
+    mapping,
+    params.sortCode ?? null,
+    params.accountNumber ?? null
+  );
+
+  return {
+    format,
+    filename: path.basename(params.originalname),
+    fileHash,
+    duplicateStatement: existingStatement ?? null,
+    headers,
+    mapping,
+    reconciliationStatus: 'unchecked' as const,
+    candidates,
+  };
+}
+
 importsRouter.post('/imports/preview', statementUpload.single('file'), async (req, res, next) => {
   const file = req.file;
   if (!file) {
     return next(new HttpError(400, 'No file uploaded.'));
   }
   try {
-    const db = getDb();
-    const format = detectFormat(file.originalname);
-    const fileHash = sha256File(file.path);
-    const existingStatement = db
-      .prepare('SELECT id, filename, uploaded_at FROM uploaded_statements WHERE file_hash = ?')
-      .get(fileHash) as { id: number; filename: string; uploaded_at: string } | undefined;
-
-    if (format === 'PDF') {
-      const extracted = await parseBankPdfWithGemini(file.path);
-      const candidates = extracted.transactions.map((t) => {
-        const matched = db
-          .prepare('SELECT id FROM transactions WHERE date = ? AND amount_pence = ? AND UPPER(TRIM(description)) = UPPER(TRIM(?))')
-          .get(t.date, t.amount_pence, t.description) as { id: number } | undefined;
-        return {
-          ...t,
-          suggested_category_id: matchCategoryRule(db, t.description),
-          is_duplicate: Boolean(matched),
-          matched_transaction_id: matched?.id ?? null,
-        };
-      });
-      res.json({
-        format,
-        filename: path.basename(file.originalname),
-        fileHash,
-        duplicateStatement: existingStatement ?? null,
-        bankName: extracted.bankName,
-        sortCode: extracted.sortCode,
-        accountNumber: extracted.accountNumber,
-        openingBalancePence: extracted.openingBalancePence,
-        closingBalancePence: extracted.closingBalancePence,
-        reconciliationStatus: extracted.reconciliationStatus,
-        candidates,
-      });
-      return;
-    }
-
-    const { headers, rows } = await readTabularFile(file.path, format);
-    let mapping: ColumnMapping = autoDetectMapping(headers);
-    if (typeof req.body.mapping === 'string' && req.body.mapping.trim()) {
-      try {
-        mapping = JSON.parse(req.body.mapping) as ColumnMapping;
-      } catch {
-        throw new HttpError(400, 'Invalid column mapping JSON.');
-      }
-    }
-
     const sortCode = typeof req.body.sort_code === 'string' ? req.body.sort_code.trim() || null : null;
     const accountNumber =
       typeof req.body.account_number === 'string' ? req.body.account_number.trim() || null : null;
-
-    const candidates = buildCandidates(db, rows, mapping, sortCode, accountNumber);
-
-    res.json({
-      format,
-      filename: path.basename(file.originalname),
-      fileHash,
-      duplicateStatement: existingStatement ?? null,
-      headers,
-      mapping,
-      reconciliationStatus: 'unchecked',
-      candidates,
+    const preview = await previewStatementFile({
+      filePath: file.path,
+      originalname: file.originalname,
+      mappingJson: typeof req.body.mapping === 'string' ? req.body.mapping : undefined,
+      sortCode,
+      accountNumber,
     });
+    res.json({ ...preview, source: 'upload' });
   } catch (err) {
     next(err);
   } finally {
@@ -128,6 +151,7 @@ importsRouter.post('/imports/preview', statementUpload.single('file'), async (re
 const commitImportSchema = z.object({
   filename: z.string().min(1).max(255),
   fileFormat: z.enum(['CSV', 'XLSX', 'PDF']),
+  source: z.enum(['upload', 'google_drive']).default('upload'),
   fileHash: z.string().max(128).optional().nullable(),
   bankName: z.string().max(120).optional().nullable(),
   sortCode: z.string().max(20).optional().nullable(),
@@ -170,11 +194,12 @@ importsRouter.post('/imports/commit', (req, res, next) => {
            (filename, file_format, source, file_hash, bank_name, sort_code, account_number,
             period_start, period_end, opening_balance_pence, closing_balance_pence,
             row_count, imported_count, duplicate_count, reconciliation_status)
-           VALUES (?, ?, 'upload', ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`
         )
         .run(
           data.filename,
           data.fileFormat,
+          data.source,
           data.fileHash ?? null,
           data.bankName ?? null,
           data.sortCode ?? null,
