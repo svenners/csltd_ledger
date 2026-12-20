@@ -1,6 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Plus, Trash2, Search, SplitSquareHorizontal, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  Search,
+  SplitSquareHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  Landmark,
+  Calendar,
+  Clock,
+  FileText,
+  MessageSquareText,
+} from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import { formatGBP, formatDateUK, poundsToPence, penceToPoundsInput, cn } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
@@ -13,34 +25,99 @@ interface PaginatedTx {
   pagination: { page: number; pageSize: number; total: number; totalPages: number };
 }
 
+interface FilterOptions {
+  accounts: Array<{ value: string; label: string; bank_name: string; sort_code: string; account_number: string }>;
+  years: string[];
+  statements: Array<{ id: number; filename: string; period_start: string | null; period_end: string | null }>;
+}
+
+const MONTHS = [
+  { value: '01', label: 'January' },
+  { value: '02', label: 'February' },
+  { value: '03', label: 'March' },
+  { value: '04', label: 'April' },
+  { value: '05', label: 'May' },
+  { value: '06', label: 'June' },
+  { value: '07', label: 'July' },
+  { value: '08', label: 'August' },
+  { value: '09', label: 'September' },
+  { value: '10', label: 'October' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'December' },
+];
+
 export function Transactions() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { notify } = useToast();
 
   const [categories, setCategories] = useState<Category[]>([]);
+  const [filterOptions, setFilterOptions] = useState<FilterOptions>({
+    accounts: [],
+    years: [],
+    statements: [],
+  });
   const [rows, setRows] = useState<Transaction[]>([]);
   const [pagination, setPagination] = useState({ page: 1, pageSize: 50, total: 0, totalPages: 1 });
   const [loading, setLoading] = useState(true);
 
   const [searchInput, setSearchInput] = useState(searchParams.get('search') || '');
   const [debouncedSearch, setDebouncedSearch] = useState(searchInput);
+  const [bankSearchInput, setBankSearchInput] = useState(searchParams.get('bankSearch') || '');
+  const [debouncedBankSearch, setDebouncedBankSearch] = useState(bankSearchInput);
+
   const statusFilter = searchParams.get('status') || 'all';
+  const accountFilter = searchParams.get('account') || 'all';
+  const yearFilter = searchParams.get('year') || 'all';
+  const monthFilter = searchParams.get('month') || 'all';
+  const statementFilter = searchParams.get('statementId') || 'all';
   const page = Number(searchParams.get('page')) || 1;
 
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [confirmDelete, setConfirmDelete] = useState<{ ids: number[]; label: string } | null>(null);
+  const [confirmClearFiltered, setConfirmClearFiltered] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [splitTx, setSplitTx] = useState<Transaction | null>(null);
+  const [editTx, setEditTx] = useState<Transaction | null>(null);
 
-  // Debounce search input
+  const updateParams = (updates: Record<string, string>) => {
+    const next = new URLSearchParams(searchParams);
+    for (const [k, v] of Object.entries(updates)) {
+      if (!v || v === 'all') next.delete(k);
+      else next.set(k, v);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
   useEffect(() => {
     const t = window.setTimeout(() => setDebouncedSearch(searchInput), 280);
     return () => window.clearTimeout(t);
   }, [searchInput]);
 
   useEffect(() => {
+    const t = window.setTimeout(() => setDebouncedBankSearch(bankSearchInput), 280);
+    return () => window.clearTimeout(t);
+  }, [bankSearchInput]);
+
+  const loadMetadata = () => {
     apiRequest<Category[]>('/api/categories').then(setCategories).catch(() => {});
+    apiRequest<FilterOptions>('/api/transactions/filter-options').then(setFilterOptions).catch(() => {});
+  };
+
+  useEffect(() => {
+    loadMetadata();
   }, []);
+
+  const buildActiveFilterObj = () => {
+    const obj: Record<string, string> = {};
+    if (debouncedSearch.trim()) obj.search = debouncedSearch.trim();
+    if (debouncedBankSearch.trim()) obj.bankSearch = debouncedBankSearch.trim();
+    if (statusFilter && statusFilter !== 'all') obj.status = statusFilter;
+    if (accountFilter && accountFilter !== 'all') obj.account = accountFilter;
+    if (yearFilter && yearFilter !== 'all') obj.year = yearFilter;
+    if (monthFilter && monthFilter !== 'all') obj.month = monthFilter;
+    if (statementFilter && statementFilter !== 'all') obj.statementId = statementFilter;
+    return obj;
+  };
 
   const fetchTransactions = async (signal?: AbortSignal) => {
     setLoading(true);
@@ -48,9 +125,8 @@ export function Transactions() {
       const qs = new URLSearchParams({
         page: String(page),
         pageSize: '50',
-        status: statusFilter,
+        ...buildActiveFilterObj(),
       });
-      if (debouncedSearch.trim()) qs.set('search', debouncedSearch.trim());
       const res = await apiRequest<PaginatedTx>(`/api/transactions?${qs.toString()}`, { signal });
       setRows(res.data);
       setPagination(res.pagination);
@@ -68,7 +144,7 @@ export function Transactions() {
     const controller = new AbortController();
     fetchTransactions(controller.signal);
     return () => controller.abort();
-  }, [page, statusFilter, debouncedSearch]);
+  }, [page, statusFilter, accountFilter, yearFilter, monthFilter, statementFilter, debouncedSearch, debouncedBankSearch]);
 
   const handleCategoryChange = async (tx: Transaction, rawCatId: string) => {
     const category_id = rawCatId ? Number(rawCatId) : null;
@@ -97,85 +173,221 @@ export function Transactions() {
       }
       notify(`Deleted ${confirmDelete.ids.length} transaction(s)`, 'success');
       setConfirmDelete(null);
+      loadMetadata();
       fetchTransactions();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Delete failed.', 'error');
     }
   };
 
-  const toggleAll = () => {
-    if (selected.size === rows.length) {
-      setSelected(new Set());
-    } else {
-      setSelected(new Set(rows.map((r) => r.id)));
+  const handleClearFiltered = async () => {
+    try {
+      const filters = buildActiveFilterObj();
+      const res = await apiRequest<{ deleted: number }>('/api/transactions/filter-delete', {
+        method: 'POST',
+        body: JSON.stringify(filters),
+      });
+      notify(`Deleted ${res.deleted} filtered transaction(s)`, 'success');
+      setConfirmClearFiltered(false);
+      loadMetadata();
+      fetchTransactions();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to clear filtered transactions.', 'error');
     }
   };
 
+  const toggleAll = () => {
+    if (selected.size === rows.length) setSelected(new Set());
+    else setSelected(new Set(rows.map((r) => r.id)));
+  };
+
+  const activeToggleValue =
+    statusFilter === 'pending' || statusFilter === 'unreviewed'
+      ? 'pending'
+      : statusFilter === 'reviewed'
+        ? 'reviewed'
+        : 'all';
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-1 flex-wrap items-center gap-2">
-          <div className="relative min-w-[220px] flex-1 max-w-sm">
-            <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
-            <label htmlFor="tx-search" className="sr-only">
-              Search transactions
-            </label>
-            <input
-              id="tx-search"
-              type="search"
-              value={searchInput}
-              onChange={(e) => {
-                setSearchInput(e.target.value);
-                setSearchParams({ status: statusFilter, page: '1' });
-              }}
-              placeholder="Search description, ref, notes..."
-              className="w-full rounded border border-outline-variant bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary focus:outline-none"
-            />
+      {/* Filter Card matching requested layout */}
+      <div className="space-y-3 rounded-lg border border-outline-variant bg-surface p-3.5">
+        {/* Row 1: searches + clear filtered + status toggle */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-1 flex-wrap items-center gap-2.5">
+            <div className="relative min-w-[200px] flex-1 max-w-xs">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
+              <label htmlFor="tx-search" className="sr-only">Search description or payee</label>
+              <input
+                id="tx-search"
+                type="search"
+                value={searchInput}
+                onChange={(e) => {
+                  setSearchInput(e.target.value);
+                  updateParams({ search: e.target.value, page: '1' });
+                }}
+                placeholder="Search description or payee..."
+                className="w-full rounded border border-outline-variant bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary focus:outline-none"
+              />
+            </div>
+
+            <div className="relative min-w-[190px] flex-1 max-w-xs">
+              <Search className="pointer-events-none absolute top-1/2 left-2.5 h-4 w-4 -translate-y-1/2 text-on-surface-variant" />
+              <label htmlFor="tx-bank-search" className="sr-only">Search sort code or account</label>
+              <input
+                id="tx-bank-search"
+                type="search"
+                value={bankSearchInput}
+                onChange={(e) => {
+                  setBankSearchInput(e.target.value);
+                  updateParams({ bankSearch: e.target.value, page: '1' });
+                }}
+                placeholder="Search sort code / account..."
+                className="w-full rounded border border-outline-variant bg-surface py-1.5 pr-3 pl-8 text-sm focus:border-primary focus:outline-none"
+              />
+            </div>
           </div>
 
-          <label htmlFor="tx-status" className="sr-only">
-            Filter by status
-          </label>
-          <select
-            id="tx-status"
-            value={statusFilter}
-            onChange={(e) => setSearchParams({ status: e.target.value, page: '1' })}
-            className="rounded border border-outline-variant bg-surface px-3 py-1.5 text-sm"
-          >
-            <option value="all">All transactions</option>
-            <option value="uncategorized">Uncategorized</option>
-            <option value="categorized">Categorized</option>
-            <option value="unreviewed">Unreviewed</option>
-          </select>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {selected.size > 0 && (
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() =>
-                setConfirmDelete({
-                  ids: Array.from(selected),
-                  label: `${selected.size} selected transaction(s)`,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded bg-error px-3 py-1.5 text-sm font-medium text-white hover:bg-error/90"
+              disabled={pagination.total === 0}
+              onClick={() => setConfirmClearFiltered(true)}
+              className="inline-flex items-center gap-1.5 rounded px-2.5 py-1.5 text-[11px] font-semibold tracking-wider text-on-surface-variant uppercase hover:bg-error-container hover:text-error disabled:opacity-40"
             >
-              <Trash2 className="h-4 w-4" />
-              Delete ({selected.size})
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear filtered
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-sm font-medium text-white hover:bg-primary-container"
-          >
-            <Plus className="h-4 w-4" />
-            Add transaction
-          </button>
+
+            <div className="inline-flex rounded border border-outline-variant bg-surface-low p-0.5" role="group" aria-label="Review status filter">
+              {([
+                { id: 'all', label: 'ALL' },
+                { id: 'pending', label: 'PENDING' },
+                { id: 'reviewed', label: 'REVIEWED' },
+              ] as const).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateParams({ status: opt.id, page: '1' })}
+                  className={cn(
+                    'rounded px-3 py-1 text-[11px] font-semibold tracking-wider uppercase transition-colors',
+                    activeToggleValue === opt.id
+                      ? 'bg-surface text-on-surface shadow-xs'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        <hr className="border-outline-variant/60" />
+
+        {/* Row 2: Account, Year, Month, Statement dropdowns + action buttons */}
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* Account */}
+            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+              <Landmark className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Account:</span>
+              <select
+                aria-label="Filter by bank account"
+                value={accountFilter}
+                onChange={(e) => updateParams({ account: e.target.value, page: '1' })}
+                className="bg-transparent font-medium text-on-surface focus:outline-none"
+              >
+                <option value="all">All Accounts</option>
+                {filterOptions.accounts.map((a) => (
+                  <option key={a.value} value={a.value}>{a.label}</option>
+                ))}
+                <option value="none">No Bank Account</option>
+              </select>
+            </label>
+
+            {/* Year */}
+            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+              <Calendar className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Year:</span>
+              <select
+                aria-label="Filter by year"
+                value={yearFilter}
+                onChange={(e) => updateParams({ year: e.target.value, page: '1' })}
+                className="bg-transparent font-medium text-on-surface focus:outline-none"
+              >
+                <option value="all">All Years</option>
+                {filterOptions.years.map((y) => (
+                  <option key={y} value={y}>{y}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* Month */}
+            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+              <Clock className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Month:</span>
+              <select
+                aria-label="Filter by month"
+                value={monthFilter}
+                onChange={(e) => updateParams({ month: e.target.value, page: '1' })}
+                className="bg-transparent font-medium text-on-surface focus:outline-none"
+              >
+                <option value="all">All Months</option>
+                {MONTHS.map((m) => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+            </label>
+
+            {/* Statement */}
+            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+              <FileText className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Statement:</span>
+              <select
+                aria-label="Filter by statement"
+                value={statementFilter}
+                onChange={(e) => updateParams({ statementId: e.target.value, page: '1' })}
+                className="max-w-[200px] bg-transparent font-medium text-on-surface focus:outline-none"
+              >
+                <option value="all">All Statements</option>
+                {filterOptions.statements.map((s) => (
+                  <option key={s.id} value={String(s.id)}>{s.filename}</option>
+                ))}
+                <option value="none">Manual / Unlinked</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {selected.size > 0 && (
+              <button
+                type="button"
+                onClick={() =>
+                  setConfirmDelete({
+                    ids: Array.from(selected),
+                    label: `${selected.size} selected transaction(s)`,
+                  })
+                }
+                className="inline-flex items-center gap-1.5 rounded bg-error px-3 py-1.5 text-xs font-medium text-white hover:bg-error/90"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete ({selected.size})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setShowAdd(true)}
+              className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-1.5 text-xs font-medium text-white hover:bg-primary-container"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add transaction
+            </button>
+          </div>
         </div>
       </div>
 
+      {/* Ledger table */}
       <div className="overflow-hidden rounded-lg border border-outline-variant bg-surface">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -191,21 +403,22 @@ export function Transactions() {
                 </th>
                 <th className="px-3 py-2.5">Date</th>
                 <th className="px-3 py-2.5">Description</th>
+                <th className="px-3 py-2.5">Bank Account</th>
                 <th className="px-3 py-2.5">Category / Nominal</th>
                 <th className="px-3 py-2.5 text-right">Amount</th>
-                <th className="w-24 px-3 py-2.5 text-right">Actions</th>
+                <th className="w-32 px-3 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-outline-variant/60">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-on-surface-variant">
+                  <td colSpan={7} className="px-4 py-10 text-center text-on-surface-variant">
                     Loading transactions...
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-on-surface-variant">
+                  <td colSpan={7} className="px-4 py-10 text-center text-on-surface-variant">
                     No transactions match the current filters.
                   </td>
                 </tr>
@@ -236,10 +449,28 @@ export function Transactions() {
                     </td>
                     <td className="px-3 py-2">
                       <div className="font-medium text-on-surface">{tx.description}</div>
+                      {tx.notes && (
+                        <div className="mt-0.5 flex items-start gap-1 text-xs text-on-surface-variant">
+                          <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary/70" />
+                          <span>{tx.notes}</span>
+                        </div>
+                      )}
                       {tx.splits.length > 0 && (
                         <div className="mt-0.5">
                           <StatusBadge label={`Split (${tx.splits.length} lines)`} variant="neutral" />
                         </div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-xs">
+                      {tx.bank_name || tx.sort_code || tx.account_number ? (
+                        <div>
+                          <div className="font-medium text-on-surface">{tx.bank_name || 'Bank Account'}</div>
+                          <div className="font-mono text-[11px] text-on-surface-variant">
+                            {[tx.sort_code, tx.account_number].filter(Boolean).join(' · ') || '—'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
                       )}
                     </td>
                     <td className="px-3 py-2">
@@ -252,7 +483,7 @@ export function Transactions() {
                         value={tx.category_id ?? ''}
                         onChange={(e) => handleCategoryChange(tx, e.target.value)}
                         className={cn(
-                          'max-w-[240px] rounded border px-2 py-1 text-xs',
+                          'max-w-[230px] rounded border px-2 py-1 text-xs',
                           tx.category_id ? 'border-outline-variant bg-surface' : 'border-warning bg-warning-container/40'
                         )}
                       >
@@ -275,10 +506,22 @@ export function Transactions() {
                     <td className="whitespace-nowrap px-3 py-2 text-right">
                       <button
                         type="button"
+                        onClick={() => setEditTx(tx)}
+                        aria-label={`Add note or edit details for ${tx.description}`}
+                        title={tx.notes ? 'Edit note / details' : 'Add note / edit details'}
+                        className={cn(
+                          'rounded p-1 hover:bg-surface-container hover:text-on-surface',
+                          tx.notes ? 'text-primary' : 'text-on-surface-variant'
+                        )}
+                      >
+                        <MessageSquareText className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setSplitTx(tx)}
                         aria-label={`Split transaction ${tx.description}`}
                         title="Split across categories"
-                        className="rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+                        className="ml-1 rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
                       >
                         <SplitSquareHorizontal className="h-4 w-4" />
                       </button>
@@ -314,7 +557,7 @@ export function Transactions() {
             <button
               type="button"
               disabled={page <= 1}
-              onClick={() => setSearchParams({ status: statusFilter, page: String(page - 1) })}
+              onClick={() => updateParams({ page: String(page - 1) })}
               aria-label="Previous page"
               className="rounded border border-outline-variant bg-surface p-1 disabled:opacity-40"
             >
@@ -323,7 +566,7 @@ export function Transactions() {
             <button
               type="button"
               disabled={page >= pagination.totalPages}
-              onClick={() => setSearchParams({ status: statusFilter, page: String(page + 1) })}
+              onClick={() => updateParams({ page: String(page + 1) })}
               aria-label="Next page"
               className="rounded border border-outline-variant bg-surface p-1 disabled:opacity-40"
             >
@@ -339,9 +582,22 @@ export function Transactions() {
         onClose={() => setShowAdd(false)}
         onCreated={() => {
           setShowAdd(false);
+          loadMetadata();
           fetchTransactions();
         }}
       />
+
+      {editTx && (
+        <TransactionDetailsModal
+          tx={editTx}
+          onClose={() => setEditTx(null)}
+          onSaved={() => {
+            setEditTx(null);
+            loadMetadata();
+            fetchTransactions();
+          }}
+        />
+      )}
 
       {splitTx && (
         <SplitTransactionModal
@@ -364,7 +620,149 @@ export function Transactions() {
         onCancel={() => setConfirmDelete(null)}
         onConfirm={handleConfirmedDelete}
       />
+
+      <ConfirmDialog
+        open={confirmClearFiltered}
+        title="Clear all filtered transactions?"
+        message={`This will permanently delete all ${pagination.total} transaction(s) matching the current filters. This cannot be undone.`}
+        confirmLabel={`Delete ${pagination.total}`}
+        danger
+        onCancel={() => setConfirmClearFiltered(false)}
+        onConfirm={handleClearFiltered}
+      />
     </div>
+  );
+}
+
+function TransactionDetailsModal({
+  tx,
+  onClose,
+  onSaved,
+}: {
+  tx: Transaction;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { notify } = useToast();
+  const [notes, setNotes] = useState(tx.notes ?? '');
+  const [reference, setReference] = useState(tx.reference ?? '');
+  const [bankName, setBankName] = useState(tx.bank_name ?? '');
+  const [sortCode, setSortCode] = useState(tx.sort_code ?? '');
+  const [accountNumber, setAccountNumber] = useState(tx.account_number ?? '');
+  const [isReviewed, setIsReviewed] = useState(tx.is_reviewed === 1);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiRequest(`/api/transactions/${tx.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          notes,
+          reference,
+          bank_name: bankName,
+          sort_code: sortCode,
+          account_number: accountNumber,
+          is_reviewed: isReviewed,
+        }),
+      });
+      notify('Transaction details saved', 'success');
+      onSaved();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to save note.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Transaction Note & Details"
+      description={`${formatDateUK(tx.date)} · ${tx.description} (${formatGBP(tx.amount_pence)})`}
+      size="md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-3.5">
+        <div>
+          <label htmlFor="tx-edit-notes" className="mb-1 block text-xs font-medium">
+            Explanatory Note
+          </label>
+          <textarea
+            id="tx-edit-notes"
+            rows={4}
+            maxLength={1000}
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            placeholder="Add context for your accountant or future review (e.g. invoice paid, reason for expense, client project)..."
+            className="w-full rounded border border-outline-variant px-3 py-2 text-sm focus:border-primary focus:outline-none"
+          />
+        </div>
+
+        <div>
+          <label htmlFor="tx-edit-ref" className="mb-1 block text-xs font-medium">Reference</label>
+          <input
+            id="tx-edit-ref"
+            value={reference}
+            onChange={(e) => setReference(e.target.value)}
+            placeholder="Optional reference"
+            className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="tx-edit-bank" className="mb-1 block text-xs font-medium">Bank Name</label>
+            <input
+              id="tx-edit-bank"
+              value={bankName}
+              onChange={(e) => setBankName(e.target.value)}
+              placeholder="Barclays Business"
+              className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm"
+            />
+          </div>
+          <div>
+            <label htmlFor="tx-edit-sort" className="mb-1 block text-xs font-medium">Sort Code</label>
+            <input
+              id="tx-edit-sort"
+              value={sortCode}
+              onChange={(e) => setSortCode(e.target.value)}
+              placeholder="20-00-00"
+              className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm font-mono"
+            />
+          </div>
+          <div>
+            <label htmlFor="tx-edit-acc" className="mb-1 block text-xs font-medium">Account Number</label>
+            <input
+              id="tx-edit-acc"
+              value={accountNumber}
+              onChange={(e) => setAccountNumber(e.target.value)}
+              placeholder="12345678"
+              className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm font-mono"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-on-surface">
+          <input
+            type="checkbox"
+            checked={isReviewed}
+            onChange={(e) => setIsReviewed(e.target.checked)}
+          />
+          Mark as reviewed
+        </label>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded border border-outline-variant px-3 py-1.5 text-sm">
+            Cancel
+          </button>
+          <button type="submit" disabled={saving} className="rounded bg-primary px-4 py-1.5 text-sm font-medium text-white disabled:opacity-60">
+            {saving ? 'Saving...' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -384,6 +782,10 @@ function AddTransactionModal({
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [categoryId, setCategoryId] = useState('');
+  const [bankName, setBankName] = useState('');
+  const [sortCode, setSortCode] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -402,12 +804,17 @@ function AddTransactionModal({
           description,
           amount_pence: amountPence,
           category_id: categoryId ? Number(categoryId) : null,
+          bank_name: bankName.trim() || null,
+          sort_code: sortCode.trim() || null,
+          account_number: accountNumber.trim() || null,
+          notes: notes.trim() || null,
         }),
       });
       notify('Transaction added', 'success');
       setDescription('');
       setAmount('');
       setCategoryId('');
+      setNotes('');
       onCreated();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Failed to create transaction.', 'error');
@@ -417,19 +824,21 @@ function AddTransactionModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Add Manual Transaction" size="sm">
+    <Modal open={open} onClose={onClose} title="Add Manual Transaction" size="md">
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div>
-          <label htmlFor="new-tx-date" className="mb-1 block text-xs font-medium">Date</label>
-          <input id="new-tx-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="new-tx-date" className="mb-1 block text-xs font-medium">Date</label>
+            <input id="new-tx-date" type="date" required value={date} onChange={(e) => setDate(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label htmlFor="new-tx-amt" className="mb-1 block text-xs font-medium">Amount (£ — negative for expense)</label>
+            <input id="new-tx-amt" type="number" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="-120.00" className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm tabular-nums" />
+          </div>
         </div>
         <div>
           <label htmlFor="new-tx-desc" className="mb-1 block text-xs font-medium">Description</label>
           <input id="new-tx-desc" type="text" required value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. AWS Hosting" className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
-        </div>
-        <div>
-          <label htmlFor="new-tx-amt" className="mb-1 block text-xs font-medium">Amount (£ — negative for expense)</label>
-          <input id="new-tx-amt" type="number" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="-120.00" className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm tabular-nums" />
         </div>
         <div>
           <label htmlFor="new-tx-cat" className="mb-1 block text-xs font-medium">Category</label>
@@ -439,6 +848,24 @@ function AddTransactionModal({
               <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
             ))}
           </select>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="new-tx-bank" className="mb-1 block text-xs font-medium">Bank Name</label>
+            <input id="new-tx-bank" value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Optional" className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm" />
+          </div>
+          <div>
+            <label htmlFor="new-tx-sort" className="mb-1 block text-xs font-medium">Sort Code</label>
+            <input id="new-tx-sort" value={sortCode} onChange={(e) => setSortCode(e.target.value)} placeholder="20-00-00" className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label htmlFor="new-tx-acc" className="mb-1 block text-xs font-medium">Account Number</label>
+            <input id="new-tx-acc" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} placeholder="12345678" className="w-full rounded border border-outline-variant px-2.5 py-1.5 text-sm font-mono" />
+          </div>
+        </div>
+        <div>
+          <label htmlFor="new-tx-notes" className="mb-1 block text-xs font-medium">Explanatory Note (optional)</label>
+          <textarea id="new-tx-notes" rows={2} maxLength={1000} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional context or explanation..." className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
         </div>
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onClose} className="rounded border border-outline-variant px-3 py-1.5 text-sm">Cancel</button>

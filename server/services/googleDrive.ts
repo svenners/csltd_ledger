@@ -356,14 +356,19 @@ export async function downloadDriveFileToTemp(
   userId: number,
   fileId: string,
   destDir: string
-): Promise<{ filePath: string; originalname: string }> {
+): Promise<{
+  filePath: string;
+  originalname: string;
+  driveFileId: string;
+  driveFileUrl: string | null;
+}> {
   if (!isValidDriveId(fileId) || fileId === 'root') {
     throw new HttpError(400, 'Invalid Google Drive file ID.');
   }
 
   const token = await getValidAccessToken(userId);
   const metaRes = await fetch(
-    `${GOOGLE_DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size`,
+    `${GOOGLE_DRIVE_API}/files/${encodeURIComponent(fileId)}?fields=id,name,mimeType,size,webViewLink`,
     { headers: { Authorization: `Bearer ${token}` } }
   );
   if (!metaRes.ok) {
@@ -374,6 +379,7 @@ export async function downloadDriveFileToTemp(
     name: string;
     mimeType: string;
     size?: string;
+    webViewLink?: string;
   };
 
   if (meta.size && Number(meta.size) > config.maxUploadBytes) {
@@ -419,5 +425,10 @@ export async function downloadDriveFileToTemp(
   const filePath = path.join(destDir, `${crypto.randomUUID()}${ext}`);
   fs.writeFileSync(filePath, buffer);
 
-  return { filePath, originalname: displayName };
+  return {
+    filePath,
+    originalname: displayName,
+    driveFileId: meta.id,
+    driveFileUrl: meta.webViewLink ?? `https://drive.google.com/file/d/${encodeURIComponent(meta.id)}/view`,
+  };
 }

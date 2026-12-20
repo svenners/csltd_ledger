@@ -115,7 +115,12 @@ driveRouter.post('/drive/preview', async (req, res, next) => {
       sortCode: data.sort_code ?? null,
       accountNumber: data.account_number ?? null,
     });
-    res.json({ ...preview, source: 'google_drive' });
+    res.json({
+      ...preview,
+      source: 'google_drive',
+      driveFileId: downloaded.driveFileId,
+      driveFileUrl: downloaded.driveFileUrl,
+    });
   } catch (err) {
     next(err);
   } finally {

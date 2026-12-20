@@ -443,6 +443,14 @@ function runMigrations(db: Database.Database): void {
         }
       },
     },
+    {
+      version: 5,
+      name: 'statement_source_links',
+      sql: `
+        ALTER TABLE uploaded_statements ADD COLUMN drive_file_id TEXT;
+        ALTER TABLE uploaded_statements ADD COLUMN drive_file_url TEXT;
+      `,
+    },
   ];
 
   for (const m of migrations) {

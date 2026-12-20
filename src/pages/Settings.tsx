@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Upload, Save, Trash2 } from 'lucide-react';
+import { Download, Upload, Save, Trash2, Pencil } from 'lucide-react';
 import { apiRequest } from '../utils/api';
-import { formatGBP, poundsToPence } from '../utils/format';
+import { formatGBP, penceToPoundsInput, poundsToPence } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
+import { Modal } from '../components/ui/Modal';
 import type { BankBalance } from '../types';
 
 export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (name: string) => void }) {
@@ -13,6 +14,7 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
   const [saving, setSaving] = useState(false);
 
   const [accounts, setAccounts] = useState<BankBalance[]>([]);
+  const [editingAccount, setEditingAccount] = useState<BankBalance | null>(null);
   const [accName, setAccName] = useState('');
   const [accSort, setAccSort] = useState('');
   const [accNum, setAccNum] = useState('');
@@ -162,7 +164,7 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
           <input type="number" step="0.01" required value={accBal} onChange={(e) => setAccBal(e.target.value)} aria-label="Opening balance" className="rounded border border-outline-variant px-2.5 py-1.5 text-xs tabular-nums" />
           <div className="flex gap-1">
             <input type="date" required value={accDate} onChange={(e) => setAccDate(e.target.value)} aria-label="As of date" className="min-w-0 flex-1 rounded border border-outline-variant px-2 py-1.5 text-xs" />
-            <button type="submit" className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-white">Save</button>
+            <button type="submit" className="rounded bg-primary px-3 py-1.5 text-xs font-medium text-white">Add</button>
           </div>
         </form>
 
@@ -173,9 +175,10 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
                 <tr>
                   <th className="py-2">Name</th>
                   <th className="py-2">Sort / Account</th>
+                  <th className="py-2">As Of</th>
                   <th className="py-2 text-right">Opening</th>
                   <th className="py-2 text-right">Current</th>
-                  <th className="w-10 py-2 text-right" />
+                  <th className="w-20 py-2 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/60">
@@ -183,17 +186,29 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
                   <tr key={a.id}>
                     <td className="py-2 font-medium">{a.name}</td>
                     <td className="py-2 font-mono">{a.sort_code} / {a.account_number}</td>
+                    <td className="py-2 tabular-nums text-on-surface-variant">{a.as_of_date}</td>
                     <td className="py-2 text-right tabular-nums">{formatGBP(a.opening_balance_pence)}</td>
                     <td className="py-2 text-right font-semibold tabular-nums">{formatGBP(a.current_balance_pence)}</td>
-                    <td className="py-2 text-right">
+                    <td className="whitespace-nowrap py-2 text-right">
+                      <button
+                        type="button"
+                        aria-label={`Edit ${a.name}`}
+                        title="Edit bank account"
+                        onClick={() => setEditingAccount(a)}
+                        className="rounded p-1 text-on-surface-variant hover:bg-surface-low hover:text-primary"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
                       <button
                         type="button"
                         aria-label={`Delete ${a.name}`}
+                        title="Delete bank account"
                         onClick={async () => {
                           await apiRequest(`/api/bank-accounts/${a.id}`, { method: 'DELETE' });
                           setAccounts(await apiRequest<BankBalance[]>('/api/bank-balances'));
+                          notify('Bank account deleted', 'success');
                         }}
-                        className="rounded p-1 text-on-surface-variant hover:text-error"
+                        className="ml-1 rounded p-1 text-on-surface-variant hover:text-error"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -234,6 +249,95 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
           </label>
         </div>
       </div>
+
+      {editingAccount && (
+        <EditBankAccountModal
+          account={editingAccount}
+          onClose={() => setEditingAccount(null)}
+          onSaved={async () => {
+            setEditingAccount(null);
+            setAccounts(await apiRequest<BankBalance[]>('/api/bank-balances'));
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+function EditBankAccountModal({
+  account,
+  onClose,
+  onSaved,
+}: {
+  account: BankBalance;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const { notify } = useToast();
+  const [name, setName] = useState(account.name);
+  const [sortCode, setSortCode] = useState(account.sort_code);
+  const [accountNumber, setAccountNumber] = useState(account.account_number);
+  const [openingBalance, setOpeningBalance] = useState(penceToPoundsInput(account.opening_balance_pence));
+  const [asOfDate, setAsOfDate] = useState(account.as_of_date);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      await apiRequest(`/api/bank-accounts/${account.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          name,
+          sort_code: sortCode,
+          account_number: accountNumber,
+          opening_balance_pence: poundsToPence(openingBalance),
+          as_of_date: asOfDate,
+        }),
+      });
+      notify('Bank account updated', 'success');
+      onSaved();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to update bank account.', 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal open onClose={onClose} title="Edit Bank Account" size="sm">
+      <form onSubmit={handleSubmit} className="space-y-3">
+        <div>
+          <label htmlFor="edit-acc-name" className="mb-1 block text-xs font-medium">Account Name</label>
+          <input id="edit-acc-name" required value={name} onChange={(e) => setName(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="edit-acc-sort" className="mb-1 block text-xs font-medium">Sort Code</label>
+            <input id="edit-acc-sort" required value={sortCode} onChange={(e) => setSortCode(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label htmlFor="edit-acc-num" className="mb-1 block text-xs font-medium">Account Number</label>
+            <input id="edit-acc-num" required value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm font-mono" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="edit-acc-bal" className="mb-1 block text-xs font-medium">Opening Balance (£)</label>
+            <input id="edit-acc-bal" type="number" step="0.01" required value={openingBalance} onChange={(e) => setOpeningBalance(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm tabular-nums" />
+          </div>
+          <div>
+            <label htmlFor="edit-acc-date" className="mb-1 block text-xs font-medium">As Of Date</label>
+            <input id="edit-acc-date" type="date" required value={asOfDate} onChange={(e) => setAsOfDate(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm" />
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" onClick={onClose} className="rounded border border-outline-variant px-3 py-1.5 text-sm">Cancel</button>
+          <button type="submit" disabled={saving} className="rounded bg-primary px-4 py-1.5 text-sm font-medium text-white disabled:opacity-60">
+            {saving ? 'Saving...' : 'Save changes'}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }

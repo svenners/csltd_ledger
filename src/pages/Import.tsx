@@ -20,6 +20,8 @@ interface PreviewCandidate {
 interface PreviewResponse {
   format: 'CSV' | 'XLSX' | 'PDF';
   source?: 'upload' | 'google_drive';
+  driveFileId?: string | null;
+  driveFileUrl?: string | null;
   filename: string;
   fileHash: string;
   duplicateStatement: { id: number; filename: string; uploaded_at: string } | null;
@@ -156,6 +158,8 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
             filename: preview.filename,
             fileFormat: preview.format,
             source: preview.source ?? 'upload',
+            driveFileId: preview.driveFileId ?? null,
+            driveFileUrl: preview.driveFileUrl ?? null,
             fileHash: preview.fileHash,
             bankName: bankName.trim() || null,
             sortCode: sortCode.trim() || null,

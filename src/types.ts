@@ -133,6 +133,9 @@ export interface UploadedStatement {
   imported_count: number;
   duplicate_count: number;
   reconciliation_status: 'unchecked' | 'balanced' | 'mismatch';
+  drive_file_id?: string | null;
+  drive_file_url?: string | null;
+  linked_tx_count?: number;
   uploaded_at: string;
 }
 

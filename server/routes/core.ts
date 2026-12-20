@@ -215,6 +215,29 @@ coreRouter.post('/bank-accounts', (req, res, next) => {
   }
 });
 
+coreRouter.put('/bank-accounts/:id', (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = bankAccountSchema.parse(req.body);
+    const normalizedSort = data.sort_code.replace(/[\s-]/g, '');
+    const formattedSort =
+      normalizedSort.length === 6
+        ? `${normalizedSort.slice(0, 2)}-${normalizedSort.slice(2, 4)}-${normalizedSort.slice(4, 6)}`
+        : data.sort_code;
+    const info = getDb()
+      .prepare(
+        `UPDATE bank_accounts
+         SET name = ?, sort_code = ?, account_number = ?, opening_balance_pence = ?, as_of_date = ?
+         WHERE id = ?`
+      )
+      .run(data.name, formattedSort, data.account_number, data.opening_balance_pence, data.as_of_date, id);
+    if (info.changes === 0) throw new HttpError(404, 'Bank account not found');
+    res.json(getDb().prepare('SELECT * FROM bank_accounts WHERE id = ?').get(id));
+  } catch (err) {
+    next(err);
+  }
+});
+
 coreRouter.delete('/bank-accounts/:id', (req, res, next) => {
   try {
     const info = getDb().prepare('DELETE FROM bank_accounts WHERE id = ?').run(Number(req.params.id));
@@ -238,12 +261,53 @@ function buildTransactionWhere(query: Record<string, unknown>): {
     const like = `%${query.search.trim()}%`;
     params.push(like, like, like);
   }
+  if (typeof query.bankSearch === 'string' && query.bankSearch.trim()) {
+    clauses.push(
+      '(COALESCE(t.bank_name, \'\') LIKE ? OR COALESCE(t.sort_code, \'\') LIKE ? OR COALESCE(t.account_number, \'\') LIKE ?)'
+    );
+    const like = `%${query.bankSearch.trim()}%`;
+    params.push(like, like, like);
+  }
   if (query.status === 'uncategorized') {
     clauses.push('t.category_id IS NULL');
   } else if (query.status === 'categorized') {
     clauses.push('t.category_id IS NOT NULL');
-  } else if (query.status === 'unreviewed') {
+  } else if (query.status === 'unreviewed' || query.status === 'pending') {
     clauses.push('t.is_reviewed = 0');
+  } else if (query.status === 'reviewed') {
+    clauses.push('t.is_reviewed = 1');
+  }
+  if (typeof query.account === 'string' && query.account.trim() && query.account !== 'all') {
+    const acc = query.account.trim();
+    if (acc === 'none') {
+      clauses.push('(COALESCE(t.sort_code, \'\') = \'\' AND COALESCE(t.account_number, \'\') = \'\' AND COALESCE(t.bank_name, \'\') = \'\')');
+    } else if (acc.includes('|')) {
+      const [sortCode, accountNumber] = acc.split('|');
+      clauses.push('(COALESCE(t.sort_code, \'\') = ? AND COALESCE(t.account_number, \'\') = ?)');
+      params.push(sortCode, accountNumber);
+    } else {
+      clauses.push('t.bank_name = ?');
+      params.push(acc);
+    }
+  }
+  if (typeof query.year === 'string' && /^\d{4}$/.test(query.year.trim())) {
+    clauses.push("strftime('%Y', t.date) = ?");
+    params.push(query.year.trim());
+  }
+  if (typeof query.month === 'string' && /^(0?[1-9]|1[0-2])$/.test(query.month.trim())) {
+    clauses.push("strftime('%m', t.date) = ?");
+    params.push(query.month.trim().padStart(2, '0'));
+  }
+  if (typeof query.statementId === 'string' && query.statementId.trim() && query.statementId !== 'all') {
+    if (query.statementId === 'none') {
+      clauses.push('t.statement_id IS NULL');
+    } else {
+      const sid = Number(query.statementId);
+      if (Number.isInteger(sid)) {
+        clauses.push('t.statement_id = ?');
+        params.push(sid);
+      }
+    }
   }
   if (typeof query.categoryId === 'string' && query.categoryId && query.categoryId !== 'all') {
     if (query.categoryId === 'none') {
@@ -278,7 +342,50 @@ const SORT_ALLOWLIST: Record<string, string> = {
   description: 't.description',
   amount_pence: 't.amount_pence',
   category: 'c.code',
+  bank_name: 't.bank_name',
 };
+
+coreRouter.get('/transactions/filter-options', (_req, res) => {
+  const db = getDb();
+  const accounts = db
+    .prepare(
+      `SELECT DISTINCT
+         COALESCE(bank_name, '') AS bank_name,
+         COALESCE(sort_code, '') AS sort_code,
+         COALESCE(account_number, '') AS account_number
+       FROM transactions
+       WHERE COALESCE(bank_name, '') != '' OR COALESCE(sort_code, '') != '' OR COALESCE(account_number, '') != ''
+       ORDER BY bank_name ASC, sort_code ASC, account_number ASC`
+    )
+    .all() as Array<{ bank_name: string; sort_code: string; account_number: string }>;
+
+  const years = (
+    db
+      .prepare("SELECT DISTINCT strftime('%Y', date) AS year FROM transactions WHERE date IS NOT NULL ORDER BY year DESC")
+      .all() as Array<{ year: string }>
+  )
+    .map((r) => r.year)
+    .filter(Boolean);
+
+  const statements = db
+    .prepare('SELECT id, filename, period_start, period_end FROM uploaded_statements ORDER BY uploaded_at DESC')
+    .all();
+
+  res.json({
+    accounts: accounts.map((a) => ({
+      value: a.sort_code || a.account_number ? `${a.sort_code}|${a.account_number}` : a.bank_name,
+      label: [
+        a.bank_name || 'Bank Account',
+        a.sort_code && a.account_number ? `${a.sort_code} / ${a.account_number}` : a.sort_code || a.account_number,
+      ]
+        .filter(Boolean)
+        .join(' · '),
+      ...a,
+    })),
+    years,
+    statements,
+  });
+});
 
 coreRouter.get('/transactions', (req, res) => {
   const db = getDb();
@@ -474,6 +581,56 @@ coreRouter.post('/transactions/bulk-delete', (req, res, next) => {
       .prepare(`DELETE FROM transactions WHERE id IN (${placeholders})`)
       .run(...ids);
     res.json({ deleted: info.changes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+coreRouter.post('/transactions/filter-delete', (req, res, next) => {
+  try {
+    const filters = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+    const { whereSql, params } = buildTransactionWhere(filters);
+    const info = getDb().prepare(`DELETE FROM transactions AS t ${whereSql}`).run(...params);
+    res.json({ deleted: info.changes });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const patchTxSchema = z.object({
+  notes: z.string().max(1000).nullable().optional(),
+  description: z.string().trim().min(1).max(300).optional(),
+  reference: z.string().max(120).nullable().optional(),
+  bank_name: z.string().max(120).nullable().optional(),
+  sort_code: z.string().max(20).nullable().optional(),
+  account_number: z.string().max(20).nullable().optional(),
+  is_reviewed: z.boolean().optional(),
+});
+
+coreRouter.patch('/transactions/:id', (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const data = patchTxSchema.parse(req.body);
+    const db = getDb();
+    const existing = db.prepare('SELECT id FROM transactions WHERE id = ?').get(id);
+    if (!existing) throw new HttpError(404, 'Transaction not found');
+
+    const sets: string[] = [];
+    const params: unknown[] = [];
+    if (data.notes !== undefined) { sets.push('notes = ?'); params.push(data.notes?.trim() || null); }
+    if (data.description !== undefined) { sets.push('description = ?'); params.push(data.description); }
+    if (data.reference !== undefined) { sets.push('reference = ?'); params.push(data.reference?.trim() || null); }
+    if (data.bank_name !== undefined) { sets.push('bank_name = ?'); params.push(data.bank_name?.trim() || null); }
+    if (data.sort_code !== undefined) { sets.push('sort_code = ?'); params.push(data.sort_code?.trim() || null); }
+    if (data.account_number !== undefined) { sets.push('account_number = ?'); params.push(data.account_number?.trim() || null); }
+    if (data.is_reviewed !== undefined) { sets.push('is_reviewed = ?'); params.push(data.is_reviewed ? 1 : 0); }
+
+    if (sets.length > 0) {
+      params.push(id);
+      db.prepare(`UPDATE transactions SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+    }
+
+    res.json(db.prepare('SELECT * FROM transactions WHERE id = ?').get(id));
   } catch (err) {
     next(err);
   }

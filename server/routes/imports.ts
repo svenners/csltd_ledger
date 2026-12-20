@@ -152,6 +152,8 @@ const commitImportSchema = z.object({
   filename: z.string().min(1).max(255),
   fileFormat: z.enum(['CSV', 'XLSX', 'PDF']),
   source: z.enum(['upload', 'google_drive']).default('upload'),
+  driveFileId: z.string().max(120).optional().nullable(),
+  driveFileUrl: z.string().url().max(500).optional().nullable(),
   fileHash: z.string().max(128).optional().nullable(),
   bankName: z.string().max(120).optional().nullable(),
   sortCode: z.string().max(20).optional().nullable(),
@@ -191,15 +193,17 @@ importsRouter.post('/imports/commit', (req, res, next) => {
       const stmtInfo = db
         .prepare(
           `INSERT INTO uploaded_statements
-           (filename, file_format, source, file_hash, bank_name, sort_code, account_number,
+           (filename, file_format, source, drive_file_id, drive_file_url, file_hash, bank_name, sort_code, account_number,
             period_start, period_end, opening_balance_pence, closing_balance_pence,
             row_count, imported_count, duplicate_count, reconciliation_status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)`
         )
         .run(
           data.filename,
           data.fileFormat,
           data.source,
+          data.driveFileId ?? null,
+          data.driveFileUrl ?? null,
           data.fileHash ?? null,
           data.bankName ?? null,
           data.sortCode ?? null,
@@ -271,23 +275,47 @@ importsRouter.post('/imports/commit', (req, res, next) => {
 importsRouter.get('/statements', (req, res) => {
   const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
   const db = getDb();
+  const baseSelect = `
+    SELECT s.*,
+           (SELECT COUNT(*) FROM transactions t WHERE t.statement_id = s.id) AS linked_tx_count
+    FROM uploaded_statements s
+  `;
   const rows = search
     ? db
         .prepare(
-          `SELECT * FROM uploaded_statements
-           WHERE filename LIKE ? OR COALESCE(bank_name, '') LIKE ? OR COALESCE(account_number, '') LIKE ?
-           ORDER BY uploaded_at DESC`
+          `${baseSelect}
+           WHERE s.filename LIKE ? OR COALESCE(s.bank_name, '') LIKE ? OR COALESCE(s.account_number, '') LIKE ?
+           ORDER BY s.uploaded_at DESC`
         )
         .all(`%${search}%`, `%${search}%`, `%${search}%`)
-    : db.prepare('SELECT * FROM uploaded_statements ORDER BY uploaded_at DESC').all();
+    : db.prepare(`${baseSelect} ORDER BY s.uploaded_at DESC`).all();
   res.json(rows);
 });
 
 importsRouter.delete('/statements/:id', (req, res, next) => {
   try {
-    const info = getDb().prepare('DELETE FROM uploaded_statements WHERE id = ?').run(Number(req.params.id));
-    if (info.changes === 0) throw new HttpError(404, 'Statement not found');
-    res.json({ success: true });
+    const id = Number(req.params.id);
+    const deleteTransactions =
+      req.query.deleteTransactions === 'true' || req.query.deleteTransactions === '1';
+    const db = getDb();
+
+    const remove = db.transaction(() => {
+      const existing = db.prepare('SELECT id FROM uploaded_statements WHERE id = ?').get(id);
+      if (!existing) throw new HttpError(404, 'Statement not found');
+
+      let deletedTransactions = 0;
+      if (deleteTransactions) {
+        const txDel = db.prepare('DELETE FROM transactions WHERE statement_id = ?').run(id);
+        deletedTransactions = txDel.changes;
+        db.prepare('DELETE FROM imported_duplicates WHERE statement_id = ?').run(id);
+      }
+
+      db.prepare('DELETE FROM uploaded_statements WHERE id = ?').run(id);
+      return deletedTransactions;
+    });
+
+    const deletedTransactions = remove();
+    res.json({ success: true, deletedTransactions });
   } catch (err) {
     next(err);
   }
