@@ -62,30 +62,30 @@ describe('unified VAT Boxes 1-9 & P&L engine', () => {
     // 3. Standard expense: -£240 gross (-£200 net, -£40 VAT)
     db.prepare(
       'INSERT INTO transactions (date, description, amount_pence, category_id) VALUES (?, ?, ?, ?)'
-    ).run('2026-02-01', 'AWS', -24000, catId('7700'));
+    ).run('2026-02-01', 'AWS', -24000, catId('7100'));
 
     // 4. Zero-rated expense: -£100 gross -> MUST be included in Box 7
     db.prepare(
       'INSERT INTO transactions (date, description, amount_pence, category_id) VALUES (?, ?, ?, ?)'
-    ).run('2026-02-02', 'TRAINLINE', -10000, catId('7400'));
+    ).run('2026-02-02', 'TRAINLINE', -10000, catId('7310'));
 
-    // 5. Split transaction: -£170 gross split into £120 standard (7700) + £50 exempt (7900)
+    // 5. Split transaction: -£170 gross split into £120 standard (7100) + £50 exempt (7500)
     const splitInfo = db
       .prepare(
         'INSERT INTO transactions (date, description, amount_pence, category_id) VALUES (?, ?, ?, ?)'
       )
-      .run('2026-02-10', 'MIXED RECEIPT', -17000, catId('7700'));
+      .run('2026-02-10', 'MIXED RECEIPT', -17000, catId('7100'));
     db.prepare(
       'INSERT INTO transaction_splits (transaction_id, category_id, amount_pence, vat_rate, vat_treatment) VALUES (?, ?, ?, ?, ?)'
-    ).run(splitInfo.lastInsertRowid, catId('7700'), -12000, 20, 'STANDARD');
+    ).run(splitInfo.lastInsertRowid, catId('7100'), -12000, 20, 'STANDARD');
     db.prepare(
       'INSERT INTO transaction_splits (transaction_id, category_id, amount_pence, vat_rate, vat_treatment) VALUES (?, ?, ?, ?, ?)'
-    ).run(splitInfo.lastInsertRowid, catId('7900'), -5000, 0, 'EXEMPT');
+    ).run(splitInfo.lastInsertRowid, catId('7500'), -5000, 0, 'EXEMPT');
 
     // 6. Outside scope VAT payment (must be ignored by Boxes 1-9)
     db.prepare(
       'INSERT INTO transactions (date, description, amount_pence, category_id) VALUES (?, ?, ?, ?)'
-    ).run('2026-02-15', 'HMRC VAT', -50000, catId('2202'));
+    ).run('2026-02-15', 'HMRC VAT', -50000, catId('2200'));
 
     const vat = calculateVatSummary(db, '2026-01-01', '2026-03-31');
     // Sales net = 1000 - 100 = 900 (£), VAT = 200 - 20 = 180 (£)
