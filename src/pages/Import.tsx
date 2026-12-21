@@ -234,7 +234,7 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
 
   const commitOne = async (item: StagedStatement): Promise<boolean> => {
     const preview = item.preview;
-    if (!preview || preview.candidates.length === 0) return false;
+    if (!preview) return false;
     updateItem(item.id, { status: 'committing' });
     try {
       const res = await apiRequest<{ importedCount: number; duplicateCount: number }>(
