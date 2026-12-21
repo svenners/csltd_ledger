@@ -471,7 +471,12 @@ export function Transactions() {
                       {formatDateUK(tx.date)}
                     </td>
                     <td className="px-3 py-2">
-                      <div className="font-medium text-on-surface">{tx.description}</div>
+                      <div className="font-medium text-on-surface">
+                        {tx.description}
+                        {tx.reference && !tx.description.toLowerCase().includes(tx.reference.toLowerCase())
+                          ? ` ${tx.reference}`
+                          : ''}
+                      </div>
                       {tx.notes && (
                         <div className="mt-0.5 flex items-start gap-1 text-xs text-on-surface-variant">
                           <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary/70" />

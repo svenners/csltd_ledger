@@ -190,8 +190,14 @@ export function buildCandidates(
 
   for (const row of rows) {
     const date = normalizeDate(row[mapping.date]);
-    const description = (row[mapping.description] || '').trim();
-    if (!date || !description) continue;
+    const rawDescription = (row[mapping.description] || '').replace(/\s+/g, ' ').trim();
+    const reference = mapping.reference ? (row[mapping.reference] || '').replace(/\s+/g, ' ').trim() || null : null;
+    if (!date || !rawDescription) continue;
+
+    const description =
+      reference && !rawDescription.toLowerCase().includes(reference.toLowerCase())
+        ? `${rawDescription} ${reference}`
+        : rawDescription;
 
     let amountPence: number | null = null;
     if (mapping.amount && row[mapping.amount] !== undefined && row[mapping.amount] !== '') {
@@ -224,7 +230,7 @@ export function buildCandidates(
       date,
       description,
       amount_pence: amountPence,
-      reference: mapping.reference ? (row[mapping.reference] || '').trim() || null : null,
+      reference,
       suggested_category_id: matchCategoryRule(db, description),
       is_duplicate: Boolean(matched),
       matched_transaction_id: matched?.id ?? null,
