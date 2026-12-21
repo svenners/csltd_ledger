@@ -88,6 +88,8 @@ export async function previewStatementFile(params: {
       bankName: extracted.bankName,
       sortCode: extracted.sortCode,
       accountNumber: extracted.accountNumber,
+      periodStart: extracted.periodStart,
+      periodEnd: extracted.periodEnd,
       openingBalancePence: extracted.openingBalancePence,
       closingBalancePence: extracted.closingBalancePence,
       reconciliationStatus: extracted.reconciliationStatus,
@@ -159,6 +161,8 @@ const commitImportSchema = z.object({
   bankName: z.string().max(120).optional().nullable(),
   sortCode: z.string().max(20).optional().nullable(),
   accountNumber: z.string().max(20).optional().nullable(),
+  periodStart: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
+  periodEnd: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   openingBalancePence: z.number().int().optional().nullable(),
   closingBalancePence: z.number().int().optional().nullable(),
   reconciliationStatus: z.enum(['unchecked', 'balanced', 'mismatch']).default('unchecked'),
@@ -182,8 +186,8 @@ importsRouter.post('/imports/commit', (req, res, next) => {
     const db = getDb();
 
     const dates = data.transactions.map((t) => t.date).sort();
-    const periodStart = dates[0] ?? null;
-    const periodEnd = dates[dates.length - 1] ?? null;
+    const periodStart = data.periodStart || dates[0] || null;
+    const periodEnd = data.periodEnd || dates[dates.length - 1] || null;
 
     let importedCount = 0;
     let duplicateCount = 0;

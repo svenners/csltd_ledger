@@ -36,6 +36,8 @@ interface PreviewResponse {
   bankName?: string | null;
   sortCode?: string | null;
   accountNumber?: string | null;
+  periodStart?: string | null;
+  periodEnd?: string | null;
   openingBalancePence?: number | null;
   closingBalancePence?: number | null;
   reconciliationStatus: 'unchecked' | 'balanced' | 'mismatch';
@@ -251,6 +253,8 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
             bankName: preview.bankName?.trim() || defaultBankName.trim() || null,
             sortCode: preview.sortCode?.trim() || defaultSortCode.trim() || null,
             accountNumber: preview.accountNumber?.trim() || defaultAccountNumber.trim() || null,
+            periodStart: preview.periodStart ?? null,
+            periodEnd: preview.periodEnd ?? null,
             openingBalancePence: preview.openingBalancePence ?? null,
             closingBalancePence: preview.closingBalancePence ?? null,
             reconciliationStatus: preview.reconciliationStatus,
@@ -539,6 +543,9 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
               </div>
               <p className="mt-1 text-xs text-on-surface-variant">
                 {activePreview.candidates.length} rows detected · {activeDupCount} potential duplicate(s)
+                {activePreview.periodStart || activePreview.periodEnd
+                  ? ` · ${activePreview.periodStart ? formatDateUK(activePreview.periodStart) : '?'} – ${activePreview.periodEnd ? formatDateUK(activePreview.periodEnd) : '?'}`
+                  : ''}
                 {activePreview.sortCode || activePreview.accountNumber
                   ? ` · ${[activePreview.bankName, activePreview.sortCode, activePreview.accountNumber].filter(Boolean).join(' · ')}`
                   : ''}
