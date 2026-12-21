@@ -529,7 +529,7 @@ export function Transactions() {
                                 ? `Open statement: ${tx.statement_filename}`
                                 : 'Open source statement in Google Drive'
                             }
-                            className="inline-flex rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-primary"
+                            className="inline-flex rounded p-1 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
                           >
                             <FileText className="h-4 w-4" />
                           </a>
@@ -543,7 +543,7 @@ export function Transactions() {
                                 ? `Source statement: ${tx.statement_filename} (click to filter)`
                                 : 'Filter by source statement'
                             }
-                            className="inline-flex rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-primary"
+                            className="inline-flex rounded p-1 text-blue-600 hover:bg-blue-50 hover:text-blue-700"
                           >
                             <FileText className="h-4 w-4" />
                           </button>
@@ -554,8 +554,10 @@ export function Transactions() {
                         aria-label={`Add note or edit details for ${tx.description}`}
                         title={tx.notes ? 'Edit note / details' : 'Add note / edit details'}
                         className={cn(
-                          'ml-1 rounded p-1 hover:bg-surface-container hover:text-on-surface',
-                          tx.notes ? 'text-primary' : 'text-on-surface-variant'
+                          'ml-1 rounded p-1',
+                          tx.notes
+                            ? 'bg-amber-50 text-amber-600 hover:bg-amber-100 hover:text-amber-700'
+                            : 'text-amber-500 hover:bg-amber-50 hover:text-amber-600'
                         )}
                       >
                         <MessageSquareText className="h-4 w-4" />
@@ -570,7 +572,7 @@ export function Transactions() {
                         }
                         aria-label={`Delete transaction ${tx.description}`}
                         title="Delete"
-                        className="ml-1 rounded p-1 text-on-surface-variant hover:bg-error-container hover:text-error"
+                        className="ml-1 rounded p-1 text-red-600 hover:bg-red-50 hover:text-red-700"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
