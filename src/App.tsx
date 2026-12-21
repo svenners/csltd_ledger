@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { apiRequest } from './utils/api';
+import { apiRequest, BASE_PATH } from './utils/api';
 import { ToastProvider } from './components/ui/Toast';
 import { Layout } from './components/Layout';
 import { AuthPage } from './pages/AuthPage';
@@ -66,7 +66,7 @@ export function App() {
           onAuthenticated={() => checkAuth()}
         />
       ) : (
-        <BrowserRouter>
+        <BrowserRouter basename={BASE_PATH || undefined}>
           <Layout user={status.user} companyName={companyName} onLogout={handleLogout}>
             <Routes>
               <Route path="/" element={<Dashboard />} />

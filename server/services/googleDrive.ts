@@ -66,7 +66,11 @@ export function isDriveConfigured(): boolean {
 }
 
 export function getRedirectUri(originFallback?: string): string {
-  const base = (config.appUrl || originFallback || `http://localhost:${config.port}`).replace(/\/+$/, '');
+  const rawBase = (config.appUrl || originFallback || `http://localhost:${config.port}`).replace(/\/+$/, '');
+  const base =
+    config.basePath && !rawBase.endsWith(config.basePath)
+      ? `${rawBase}${config.basePath}`
+      : rawBase;
   return `${base}/api/drive/callback`;
 }
 

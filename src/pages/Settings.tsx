@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Upload, Save, Trash2, Pencil } from 'lucide-react';
-import { apiRequest } from '../utils/api';
+import { apiRequest, withBase } from '../utils/api';
 import { formatGBP, penceToPoundsInput, poundsToPence } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
@@ -266,7 +266,7 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
         </p>
         <div className="flex flex-wrap gap-3">
           <a
-            href="/api/backup"
+            href={withBase('/api/backup')}
             className="inline-flex items-center gap-1.5 rounded bg-primary px-3.5 py-2 text-sm font-medium text-white hover:bg-primary-container"
           >
             <Download className="h-4 w-4" /> Download JSON backup

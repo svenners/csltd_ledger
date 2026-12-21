@@ -96,7 +96,7 @@ export function setSessionCookie(res: Response, token: string): void {
     sameSite: 'lax',
     secure: config.cookieSecure,
     maxAge: config.sessionMaxAgeMs,
-    path: '/',
+    path: config.basePath || '/',
   });
 }
 
@@ -105,7 +105,7 @@ export function clearSessionCookie(res: Response): void {
     httpOnly: true,
     sameSite: 'lax',
     secure: config.cookieSecure,
-    path: '/',
+    path: config.basePath || '/',
   });
 }
 

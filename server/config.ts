@@ -17,10 +17,33 @@ if (!sessionSecret) {
   }
 }
 
+function normalizeBasePath(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed || trimmed === '/') return '';
+  return '/' + trimmed.replace(/^\/+|\/+$/g, '');
+}
+
+function deriveBasePath(): string {
+  if (process.env.BASE_PATH !== undefined) {
+    return normalizeBasePath(process.env.BASE_PATH);
+  }
+  const appUrlRaw = process.env.APP_URL?.trim();
+  if (appUrlRaw) {
+    try {
+      const pathname = normalizeBasePath(new URL(appUrlRaw).pathname);
+      if (pathname) return pathname;
+    } catch {
+      // Ignore malformed APP_URL and fall back to /uk
+    }
+  }
+  return '/uk';
+}
+
 export const config = {
   isProd,
   port: Number(process.env.PORT) || 3000,
   host: process.env.HOST || '0.0.0.0',
+  basePath: deriveBasePath(),
   databasePath: path.resolve(process.env.DATABASE_PATH || './data/ukledger.db'),
   uploadsDir: path.resolve(process.env.UPLOADS_DIR || './data/uploads'),
   sessionSecret,

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Printer, Plus, Trash2, FileText, ExternalLink } from 'lucide-react';
-import { apiRequest } from '../utils/api';
+import { apiRequest, withBase } from '../utils/api';
 import {
   formatGBP,
   formatGBPWhole,
@@ -461,7 +461,7 @@ export function Reports() {
       >
         {viewReceipt && viewReceipt.receipt_mime?.startsWith('image/') ? (
           <img
-            src={`/api/vat-payments/${viewReceipt.id}/receipt`}
+            src={withBase(`/api/vat-payments/${viewReceipt.id}/receipt`)}
             alt={viewReceipt.receipt_filename || 'VAT receipt'}
             className="mx-auto max-h-[70vh] rounded border border-outline-variant"
           />
@@ -469,7 +469,7 @@ export function Reports() {
           <iframe
             title="VAT receipt PDF preview"
             sandbox=""
-            src={`/api/vat-payments/${viewReceipt.id}/receipt`}
+            src={withBase(`/api/vat-payments/${viewReceipt.id}/receipt`)}
             className="h-[70vh] w-full rounded border border-outline-variant"
           />
         ) : null}
