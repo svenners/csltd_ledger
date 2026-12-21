@@ -168,6 +168,20 @@ export function matchCategoryRule(
   return null;
 }
 
+const BALANCE_SUMMARY_PATTERNS = [
+  /\bbalance\s+(brought|carried)\s+forward\b/i,
+  /\bbalance\s+(b\/?f|c\/?f|fwd)\b/i,
+  /^(opening|closing|previous|brought\s+forward|carried\s+forward)\s+balance\b/i,
+  /^balance\s+from\s+previous\s+statement\b/i,
+  /^balance\s+to\s+next\s+statement\b/i,
+];
+
+export function isBalanceSummaryLine(description: string): boolean {
+  const normalized = description.replace(/\s+/g, ' ').trim();
+  if (!normalized) return false;
+  return BALANCE_SUMMARY_PATTERNS.some((re) => re.test(normalized));
+}
+
 export function buildCandidates(
   db: Database.Database,
   rows: Array<Record<string, string>>,
@@ -198,6 +212,8 @@ export function buildCandidates(
       reference && !rawDescription.toLowerCase().includes(reference.toLowerCase())
         ? `${rawDescription} ${reference}`
         : rawDescription;
+
+    if (isBalanceSummaryLine(description)) continue;
 
     let amountPence: number | null = null;
     if (mapping.amount && row[mapping.amount] !== undefined && row[mapping.amount] !== '') {

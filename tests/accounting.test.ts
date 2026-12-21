@@ -10,7 +10,7 @@ import {
 import { initDatabase } from '../server/db.ts';
 import { restoreBackupPayload } from '../server/routes/system.ts';
 import { sanitizeCsvCell } from '../src/utils/format.ts';
-import { normalizeDate } from '../server/services/importParser.ts';
+import { normalizeDate, isBalanceSummaryLine } from '../server/services/importParser.ts';
 
 describe('integer pence helpers', () => {
   it('splits gross to net + vat with exact integer sum', () => {
@@ -164,5 +164,15 @@ describe('CSV sanitization & date normalization', () => {
     expect(normalizeDate('5-1-26')).toBe('2026-01-05');
     expect(normalizeDate('2026-03-14')).toBe('2026-03-14');
     expect(normalizeDate('14 Mar 2026')).toBe('2026-03-14');
+  });
+
+  it('identifies balance brought/carried forward summary lines', () => {
+    expect(isBalanceSummaryLine('Balance brought forward from previous statement')).toBe(true);
+    expect(isBalanceSummaryLine('Balance carried forward to next statement')).toBe(true);
+    expect(isBalanceSummaryLine('BALANCE B/F')).toBe(true);
+    expect(isBalanceSummaryLine('Opening balance')).toBe(true);
+    expect(isBalanceSummaryLine('Closing balance')).toBe(true);
+    expect(isBalanceSummaryLine('STANDING ORDER VIA FASTER PAYMENT REFERENCE S/O ALTON & CO.')).toBe(false);
+    expect(isBalanceSummaryLine('CARD PAYMENT TO BALANCE FITNESS LTD')).toBe(false);
   });
 });

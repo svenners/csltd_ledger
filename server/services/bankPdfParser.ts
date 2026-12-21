@@ -3,7 +3,7 @@ import { GoogleGenAI, Type } from '@google/genai';
 import { config } from '../config.ts';
 import { HttpError } from '../types.ts';
 import { parseAmountToPence, normalizeSortCode } from './accounting.ts';
-import { normalizeDate } from './importParser.ts';
+import { normalizeDate, isBalanceSummaryLine } from './importParser.ts';
 
 export interface PdfExtractionResult {
   bankName: string | null;
@@ -49,7 +49,8 @@ Return JSON matching the requested schema:
   - date: ISO date YYYY-MM-DD
   - description: the COMPLETE, VERBATIM transaction description including ALL continuation lines wrapped below the main line (such as payee name, "REFERENCE ...", "MANDATE NO ...", card details, merchant location, and invoice numbers). Join multi-line text with a single space. Do NOT truncate, shorten, or summarize descriptions.
   - amount: signed number (positive for credits/money in, negative for debits/money out)
-  - reference: optional reference string if shown separately (keep it inside description as well).`;
+  - reference: optional reference string if shown separately (keep it inside description as well).
+- EXCLUDE balance summary lines from the transactions array — entries such as "Balance brought forward from previous statement", "Balance carried forward to next statement", "Balance b/f", "Balance c/f", "Opening balance", and "Closing balance" are NOT transactions. Use them only to populate openingBalance / closingBalance.`;
 
   let rawText = '';
   let lastErr: unknown;
@@ -147,6 +148,7 @@ Return JSON matching the requested schema:
         : rawDescription;
     const amountPence = tx.amount !== undefined ? parseAmountToPence(tx.amount) : null;
     if (!date || !description || amountPence === null || amountPence === 0) continue;
+    if (isBalanceSummaryLine(description)) continue;
     transactions.push({
       date,
       description,
