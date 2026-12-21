@@ -55,6 +55,8 @@ export interface Transaction {
   sort_code: string | null;
   account_number: string | null;
   statement_id: number | null;
+  statement_filename?: string | null;
+  statement_drive_file_url?: string | null;
   notes: string | null;
   splits: TransactionSplit[];
 }

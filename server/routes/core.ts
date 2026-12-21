@@ -409,11 +409,14 @@ coreRouter.get('/transactions', (req, res) => {
               COALESCE(ba.name, t.bank_name) AS bank_name,
               c.code AS category_code, c.name AS category_name, c.type AS category_type,
               COALESCE(t.vat_rate, c.default_vat, 0) AS effective_vat_rate,
-              COALESCE(t.vat_treatment, c.vat_treatment, 'OUTSIDE_SCOPE') AS effective_vat_treatment
+              COALESCE(t.vat_treatment, c.vat_treatment, 'OUTSIDE_SCOPE') AS effective_vat_treatment,
+              s.filename AS statement_filename,
+              s.drive_file_url AS statement_drive_file_url
        FROM transactions t
        LEFT JOIN categories c ON c.id = t.category_id
        LEFT JOIN bank_accounts ba
          ON ba.sort_code = t.sort_code AND ba.account_number = t.account_number
+       LEFT JOIN uploaded_statements s ON s.id = t.statement_id
        ${whereSql}
        ORDER BY ${sortBy} ${sortOrder}, t.id DESC
        LIMIT ? OFFSET ?`

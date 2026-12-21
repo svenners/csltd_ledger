@@ -13,6 +13,7 @@ import {
   FileText,
   MessageSquareText,
   Tags,
+  ExternalLink,
 } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import { formatGBP, formatDateUK, poundsToPence, penceToPoundsInput, cn } from '../utils/format';
@@ -477,6 +478,31 @@ export function Transactions() {
                           ? ` ${tx.reference}`
                           : ''}
                       </div>
+                      {tx.statement_id && tx.statement_filename && (
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-on-surface-variant">
+                          <button
+                            type="button"
+                            onClick={() => updateParams({ statementId: String(tx.statement_id), page: '1' })}
+                            title={`Filter transactions from ${tx.statement_filename}`}
+                            className="inline-flex items-center gap-1 rounded bg-surface-low px-1.5 py-0.5 text-[11px] text-on-surface-variant hover:bg-outline-variant/40 hover:text-primary"
+                          >
+                            <FileText className="h-3 w-3 shrink-0" />
+                            <span className="max-w-[260px] truncate">{tx.statement_filename}</span>
+                          </button>
+                          {tx.statement_drive_file_url && (
+                            <a
+                              href={tx.statement_drive_file_url}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Open source file in Google Drive"
+                              aria-label={`Open ${tx.statement_filename} in Google Drive`}
+                              className="inline-flex items-center text-primary hover:underline"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </div>
+                      )}
                       {tx.notes && (
                         <div className="mt-0.5 flex items-start gap-1 text-xs text-on-surface-variant">
                           <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary/70" />
@@ -705,6 +731,25 @@ function TransactionDetailsModal({
       size="md"
     >
       <form onSubmit={handleSubmit} className="space-y-3.5">
+        {tx.statement_filename && (
+          <div className="flex items-center justify-between gap-2 rounded border border-outline-variant bg-surface-low/60 px-3 py-2 text-xs">
+            <div className="flex min-w-0 items-center gap-1.5 text-on-surface-variant">
+              <FileText className="h-3.5 w-3.5 shrink-0" />
+              <span className="shrink-0 font-medium text-on-surface">Source file:</span>
+              <span className="truncate font-mono text-[11px]">{tx.statement_filename}</span>
+            </div>
+            {tx.statement_drive_file_url && (
+              <a
+                href={tx.statement_drive_file_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
+              >
+                Drive <ExternalLink className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        )}
         <div>
           <label htmlFor="tx-edit-notes" className="mb-1 block text-xs font-medium">
             Explanatory Note
