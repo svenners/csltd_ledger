@@ -275,7 +275,7 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
   };
 
   const handleCommitAll = async () => {
-    const readyItems = queue.filter((i) => i.status === 'ready' && i.preview && i.preview.candidates.length > 0);
+    const readyItems = queue.filter((i) => i.status === 'ready' && i.preview);
     if (readyItems.length === 0) return;
 
     setCommitting(true);
@@ -303,7 +303,7 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
     });
   };
 
-  const readyItems = queue.filter((i) => i.status === 'ready' && (i.preview?.candidates.length ?? 0) > 0);
+  const readyItems = queue.filter((i) => i.status === 'ready' && Boolean(i.preview));
   const activeItem = queue.find((i) => i.id === activeId) ?? queue[0] ?? null;
   const activePreview = activeItem?.preview;
   const activeDupCount = activePreview?.candidates.filter((c) => c.is_duplicate).length ?? 0;
