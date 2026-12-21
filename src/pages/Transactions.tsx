@@ -4,7 +4,6 @@ import {
   Plus,
   Trash2,
   Search,
-  SplitSquareHorizontal,
   ChevronLeft,
   ChevronRight,
   Landmark,
@@ -16,12 +15,12 @@ import {
   ExternalLink,
 } from 'lucide-react';
 import { apiRequest } from '../utils/api';
-import { formatGBP, formatDateUK, poundsToPence, penceToPoundsInput, cn } from '../utils/format';
+import { formatGBP, formatDateUK, poundsToPence, cn } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
-import { ConfirmDialog, StatusBadge } from '../components/ui/ConfirmDialog';
+import { ConfirmDialog } from '../components/ui/ConfirmDialog';
 import { CategorySelect } from '../components/ui/CategorySelect';
-import type { Category, Transaction, VatTreatment } from '../types';
+import type { Category, Transaction } from '../types';
 
 interface PaginatedTx {
   data: Transaction[];
@@ -80,7 +79,6 @@ export function Transactions() {
   const [confirmDelete, setConfirmDelete] = useState<{ ids: number[]; label: string } | null>(null);
   const [confirmClearFiltered, setConfirmClearFiltered] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
-  const [splitTx, setSplitTx] = useState<Transaction | null>(null);
   const [editTx, setEditTx] = useState<Transaction | null>(null);
 
   const updateParams = (updates: Record<string, string>) => {
@@ -478,40 +476,10 @@ export function Transactions() {
                           ? ` ${tx.reference}`
                           : ''}
                       </div>
-                      {tx.statement_id && tx.statement_filename && (
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-on-surface-variant">
-                          <button
-                            type="button"
-                            onClick={() => updateParams({ statementId: String(tx.statement_id), page: '1' })}
-                            title={`Filter transactions from ${tx.statement_filename}`}
-                            className="inline-flex items-center gap-1 rounded bg-surface-low px-1.5 py-0.5 text-[11px] text-on-surface-variant hover:bg-outline-variant/40 hover:text-primary"
-                          >
-                            <FileText className="h-3 w-3 shrink-0" />
-                            <span className="max-w-[260px] truncate">{tx.statement_filename}</span>
-                          </button>
-                          {tx.statement_drive_file_url && (
-                            <a
-                              href={tx.statement_drive_file_url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              title="Open source file in Google Drive"
-                              aria-label={`Open ${tx.statement_filename} in Google Drive`}
-                              className="inline-flex items-center text-primary hover:underline"
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </a>
-                          )}
-                        </div>
-                      )}
                       {tx.notes && (
                         <div className="mt-0.5 flex items-start gap-1 text-xs text-on-surface-variant">
                           <MessageSquareText className="mt-0.5 h-3 w-3 shrink-0 text-primary/70" />
                           <span>{tx.notes}</span>
-                        </div>
-                      )}
-                      {tx.splits.length > 0 && (
-                        <div className="mt-0.5">
-                          <StatusBadge label={`Split (${tx.splits.length} lines)`} variant="neutral" />
                         </div>
                       )}
                     </td>
@@ -532,7 +500,6 @@ export function Transactions() {
                         id={`cat-${tx.id}`}
                         ariaLabel={`Category for ${tx.description}`}
                         categories={categories}
-                        disabled={tx.splits.length > 0}
                         value={tx.category_id ?? ''}
                         onChange={(val) => handleCategoryChange(tx, val)}
                         showVat
@@ -550,26 +517,48 @@ export function Transactions() {
                       {formatGBP(tx.amount_pence)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-right">
+                      {tx.statement_id &&
+                        (tx.statement_drive_file_url ? (
+                          <a
+                            href={tx.statement_drive_file_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label={`Open source statement ${tx.statement_filename || ''} in Google Drive`}
+                            title={
+                              tx.statement_filename
+                                ? `Open statement: ${tx.statement_filename}`
+                                : 'Open source statement in Google Drive'
+                            }
+                            className="inline-flex rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-primary"
+                          >
+                            <FileText className="h-4 w-4" />
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => updateParams({ statementId: String(tx.statement_id), page: '1' })}
+                            aria-label={`Filter transactions from ${tx.statement_filename || 'source statement'}`}
+                            title={
+                              tx.statement_filename
+                                ? `Source statement: ${tx.statement_filename} (click to filter)`
+                                : 'Filter by source statement'
+                            }
+                            className="inline-flex rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-primary"
+                          >
+                            <FileText className="h-4 w-4" />
+                          </button>
+                        ))}
                       <button
                         type="button"
                         onClick={() => setEditTx(tx)}
                         aria-label={`Add note or edit details for ${tx.description}`}
                         title={tx.notes ? 'Edit note / details' : 'Add note / edit details'}
                         className={cn(
-                          'rounded p-1 hover:bg-surface-container hover:text-on-surface',
+                          'ml-1 rounded p-1 hover:bg-surface-container hover:text-on-surface',
                           tx.notes ? 'text-primary' : 'text-on-surface-variant'
                         )}
                       >
                         <MessageSquareText className="h-4 w-4" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setSplitTx(tx)}
-                        aria-label={`Split transaction ${tx.description}`}
-                        title="Split across categories"
-                        className="ml-1 rounded p-1 text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
-                      >
-                        <SplitSquareHorizontal className="h-4 w-4" />
                       </button>
                       <button
                         type="button"
@@ -645,22 +634,10 @@ export function Transactions() {
         />
       )}
 
-      {splitTx && (
-        <SplitTransactionModal
-          tx={splitTx}
-          categories={categories}
-          onClose={() => setSplitTx(null)}
-          onSaved={() => {
-            setSplitTx(null);
-            fetchTransactions();
-          }}
-        />
-      )}
-
       <ConfirmDialog
         open={Boolean(confirmDelete)}
         title="Delete transactions?"
-        message={`This will permanently delete ${confirmDelete?.label ?? ''}. Any split lines will also be removed.`}
+        message={`This will permanently delete ${confirmDelete?.label ?? ''}.`}
         confirmLabel="Delete"
         danger
         onCancel={() => setConfirmDelete(null)}
@@ -938,178 +915,6 @@ function AddTransactionModal({
           <button type="submit" disabled={submitting} className="rounded bg-primary px-3.5 py-1.5 text-sm font-medium text-white disabled:opacity-60">Save</button>
         </div>
       </form>
-    </Modal>
-  );
-}
-
-function SplitTransactionModal({
-  tx,
-  categories,
-  onClose,
-  onSaved,
-}: {
-  tx: Transaction;
-  categories: Category[];
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const { notify } = useToast();
-  const [lines, setLines] = useState<Array<{ category_id: number; amount: string; vat_rate: number; vat_treatment: VatTreatment; description: string }>>(
-    tx.splits.length > 0
-      ? tx.splits.map((s) => ({
-          category_id: s.category_id,
-          amount: penceToPoundsInput(s.amount_pence),
-          vat_rate: s.vat_rate,
-          vat_treatment: s.vat_treatment,
-          description: s.description ?? '',
-        }))
-      : [
-          {
-            category_id: tx.category_id ?? categories[0]?.id ?? 1,
-            amount: penceToPoundsInput(tx.amount_pence),
-            vat_rate: tx.effective_vat_rate,
-            vat_treatment: tx.effective_vat_treatment,
-            description: '',
-          },
-        ]
-  );
-
-  const currentSumPence = lines.reduce((s, l) => s + poundsToPence(l.amount), 0);
-  const diffPence = tx.amount_pence - currentSumPence;
-
-  const handleSave = async () => {
-    if (diffPence !== 0) {
-      notify(`Split total must equal ${formatGBP(tx.amount_pence)} (diff: ${formatGBP(diffPence)}).`, 'error');
-      return;
-    }
-    try {
-      await apiRequest(`/api/transactions/${tx.id}/categorize`, {
-        method: 'POST',
-        body: JSON.stringify({
-          category_id: lines.length === 1 ? lines[0].category_id : tx.category_id,
-          splits:
-            lines.length > 1
-              ? lines.map((l) => ({
-                  category_id: l.category_id,
-                  amount_pence: poundsToPence(l.amount),
-                  vat_rate: l.vat_rate,
-                  vat_treatment: l.vat_treatment,
-                  description: l.description,
-                }))
-              : [],
-        }),
-      });
-      notify('Transaction splits saved', 'success');
-      onSaved();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to save splits.', 'error');
-    }
-  };
-
-  return (
-    <Modal
-      open
-      onClose={onClose}
-      title="Split Transaction"
-      description={`${tx.description} · Target total: ${formatGBP(tx.amount_pence)}`}
-      size="lg"
-    >
-      <div className="space-y-2.5">
-        {lines.map((line, i) => (
-          <div key={i} className="grid grid-cols-1 gap-2 rounded border border-outline-variant p-2.5 sm:grid-cols-12">
-            <div className="sm:col-span-5">
-              <CategorySelect
-                ariaLabel={`Split line ${i + 1} category`}
-                categories={categories}
-                value={line.category_id}
-                onChange={(val) => {
-                  const cat = categories.find((c) => c.id === Number(val));
-                  setLines((prev) =>
-                    prev.map((l, idx) =>
-                      idx === i
-                        ? {
-                            ...l,
-                            category_id: Number(val),
-                            vat_rate: cat?.default_vat ?? l.vat_rate,
-                            vat_treatment: cat?.vat_treatment ?? l.vat_treatment,
-                          }
-                        : l
-                    )
-                  );
-                }}
-                allowEmpty={false}
-                showVat
-                compact
-                className="w-full"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <input
-                type="number"
-                step="0.01"
-                aria-label={`Split line ${i + 1} amount`}
-                value={line.amount}
-                onChange={(e) =>
-                  setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, amount: e.target.value } : l)))
-                }
-                className="w-full rounded border border-outline-variant px-2 py-1 text-xs tabular-nums"
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <input
-                type="text"
-                aria-label={`Split line ${i + 1} note`}
-                value={line.description}
-                onChange={(e) =>
-                  setLines((prev) => prev.map((l, idx) => (idx === i ? { ...l, description: e.target.value } : l)))
-                }
-                placeholder="Note"
-                className="w-full rounded border border-outline-variant px-2 py-1 text-xs"
-              />
-            </div>
-            <div className="flex items-center justify-end sm:col-span-1">
-              <button
-                type="button"
-                disabled={lines.length <= 1}
-                aria-label={`Remove split line ${i + 1}`}
-                onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
-                className="rounded p-1 text-on-surface-variant hover:text-error disabled:opacity-30"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div className="mt-3 flex items-center justify-between text-xs">
-        <button
-          type="button"
-          onClick={() =>
-            setLines((prev) => [
-              ...prev,
-              {
-                category_id: categories[0]?.id ?? 1,
-                amount: penceToPoundsInput(diffPence),
-                vat_rate: categories[0]?.default_vat ?? 20,
-                vat_treatment: categories[0]?.vat_treatment ?? 'STANDARD',
-                description: '',
-              },
-            ])
-          }
-          className="font-medium text-primary hover:underline"
-        >
-          + Add split line
-        </button>
-        <span className={cn('font-semibold tabular-nums', diffPence === 0 ? 'text-secondary' : 'text-error')}>
-          Remaining: {formatGBP(diffPence)}
-        </span>
-      </div>
-
-      <div className="mt-5 flex justify-end gap-2">
-        <button type="button" onClick={onClose} className="rounded border border-outline-variant px-3 py-1.5 text-sm">Cancel</button>
-        <button type="button" onClick={handleSave} className="rounded bg-primary px-4 py-1.5 text-sm font-medium text-white">Save splits</button>
-      </div>
     </Modal>
   );
 }
