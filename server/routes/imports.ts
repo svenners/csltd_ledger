@@ -163,19 +163,17 @@ const commitImportSchema = z.object({
   closingBalancePence: z.number().int().optional().nullable(),
   reconciliationStatus: z.enum(['unchecked', 'balanced', 'mismatch']).default('unchecked'),
   skipDuplicates: z.boolean().default(true),
-  transactions: z
-    .array(
-      z.object({
-        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-        description: z.string().min(1).max(1000),
-        amount_pence: z.number().int().refine((v) => v !== 0),
-        reference: z.string().max(500).nullable().optional(),
-        suggested_category_id: z.number().int().nullable().optional(),
-        is_duplicate: z.boolean().optional(),
-        matched_transaction_id: z.number().int().nullable().optional(),
-      })
-    )
-    .min(1),
+  transactions: z.array(
+    z.object({
+      date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      description: z.string().min(1).max(1000),
+      amount_pence: z.number().int().refine((v) => v !== 0),
+      reference: z.string().max(500).nullable().optional(),
+      suggested_category_id: z.number().int().nullable().optional(),
+      is_duplicate: z.boolean().optional(),
+      matched_transaction_id: z.number().int().nullable().optional(),
+    })
+  ),
 });
 
 importsRouter.post('/imports/commit', (req, res, next) => {

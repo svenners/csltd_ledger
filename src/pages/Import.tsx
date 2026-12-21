@@ -578,24 +578,32 @@ export function ImportPage({ pdfAiEnabled }: { pdfAiEnabled: boolean }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/60">
-                {activePreview.candidates.map((c, idx) => (
-                  <tr key={idx} className={cn(c.is_duplicate && 'bg-warning-container/30')}>
-                    <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{formatDateUK(c.date)}</td>
-                    <td className="px-3 py-1.5">{c.description}</td>
-                    <td className="px-3 py-1.5">
-                      {c.is_duplicate ? (
-                        <StatusBadge label="Duplicate" variant="warning" />
-                      ) : c.suggested_category_id ? (
-                        <StatusBadge label="Auto-Matched" variant="success" />
-                      ) : (
-                        <StatusBadge label="New" />
-                      )}
-                    </td>
-                    <td className={cn('whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums', c.amount_pence >= 0 ? 'text-secondary' : 'text-on-surface')}>
-                      {formatGBP(c.amount_pence)}
+                {activePreview.candidates.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-6 text-center text-xs text-on-surface-variant">
+                      No transactions found on this statement. You can still commit it to record it on the Statement Register.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  activePreview.candidates.map((c, idx) => (
+                    <tr key={idx} className={cn(c.is_duplicate && 'bg-warning-container/30')}>
+                      <td className="whitespace-nowrap px-3 py-1.5 tabular-nums">{formatDateUK(c.date)}</td>
+                      <td className="px-3 py-1.5">{c.description}</td>
+                      <td className="px-3 py-1.5">
+                        {c.is_duplicate ? (
+                          <StatusBadge label="Duplicate" variant="warning" />
+                        ) : c.suggested_category_id ? (
+                          <StatusBadge label="Auto-Matched" variant="success" />
+                        ) : (
+                          <StatusBadge label="New" />
+                        )}
+                      </td>
+                      <td className={cn('whitespace-nowrap px-3 py-1.5 text-right font-medium tabular-nums', c.amount_pence >= 0 ? 'text-secondary' : 'text-on-surface')}>
+                        {formatGBP(c.amount_pence)}
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
