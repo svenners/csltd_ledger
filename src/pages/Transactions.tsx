@@ -19,6 +19,7 @@ import { formatGBP, formatDateUK, poundsToPence, penceToPoundsInput, cn } from '
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog, StatusBadge } from '../components/ui/ConfirmDialog';
+import { CategorySelect } from '../components/ui/CategorySelect';
 import type { Category, Transaction, VatTreatment } from '../types';
 
 interface PaginatedTx {
@@ -310,24 +311,23 @@ export function Transactions() {
             </label>
 
             {/* Category */}
-            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+            <div className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1 text-xs">
               <Tags className="h-3.5 w-3.5 text-on-surface-variant" />
               <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Category:</span>
-              <select
-                aria-label="Filter by category"
+              <CategorySelect
+                ariaLabel="Filter by category"
+                categories={categories}
                 value={categoryFilter}
-                onChange={(e) => updateParams({ categoryId: e.target.value, page: '1' })}
-                className="max-w-[200px] bg-transparent font-medium text-on-surface focus:outline-none"
-              >
-                <option value="all">All Categories</option>
-                <option value="none">Uncategorized</option>
-                {categories.map((c) => (
-                  <option key={c.id} value={String(c.id)}>
-                    {c.code} · {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                onChange={(val) => updateParams({ categoryId: val, page: '1' })}
+                allowEmpty={false}
+                extraOptions={[
+                  { value: 'all', label: 'All Categories' },
+                  { value: 'none', label: 'Uncategorized' },
+                ]}
+                compact
+                className="max-w-[200px] border-0 bg-transparent px-1 py-0.5 font-medium hover:bg-transparent focus:ring-0"
+              />
+            </div>
 
             {/* Year */}
             <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
@@ -497,26 +497,18 @@ export function Transactions() {
                       )}
                     </td>
                     <td className="px-3 py-2">
-                      <label htmlFor={`cat-${tx.id}`} className="sr-only">
-                        Category for {tx.description}
-                      </label>
-                      <select
+                      <CategorySelect
                         id={`cat-${tx.id}`}
+                        ariaLabel={`Category for ${tx.description}`}
+                        categories={categories}
                         disabled={tx.splits.length > 0}
                         value={tx.category_id ?? ''}
-                        onChange={(e) => handleCategoryChange(tx, e.target.value)}
-                        className={cn(
-                          'max-w-[230px] rounded border px-2 py-1 text-xs',
-                          tx.category_id ? 'border-outline-variant bg-surface' : 'border-warning bg-warning-container/40'
-                        )}
-                      >
-                        <option value="">— Uncategorized —</option>
-                        {categories.map((c) => (
-                          <option key={c.id} value={c.id}>
-                            {c.code} · {c.name} ({c.default_vat}%)
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => handleCategoryChange(tx, val)}
+                        showVat
+                        compact
+                        highlightEmpty
+                        className="w-[220px] max-w-[230px]"
+                      />
                     </td>
                     <td
                       className={cn(
@@ -865,12 +857,13 @@ function AddTransactionModal({
         </div>
         <div>
           <label htmlFor="new-tx-cat" className="mb-1 block text-xs font-medium">Category</label>
-          <select id="new-tx-cat" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm">
-            <option value="">— Uncategorized —</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
-            ))}
-          </select>
+          <CategorySelect
+            id="new-tx-cat"
+            categories={categories}
+            value={categoryId}
+            onChange={(val) => setCategoryId(val)}
+            showVat
+          />
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
@@ -975,17 +968,18 @@ function SplitTransactionModal({
         {lines.map((line, i) => (
           <div key={i} className="grid grid-cols-1 gap-2 rounded border border-outline-variant p-2.5 sm:grid-cols-12">
             <div className="sm:col-span-5">
-              <select
-                aria-label={`Split line ${i + 1} category`}
+              <CategorySelect
+                ariaLabel={`Split line ${i + 1} category`}
+                categories={categories}
                 value={line.category_id}
-                onChange={(e) => {
-                  const cat = categories.find((c) => c.id === Number(e.target.value));
+                onChange={(val) => {
+                  const cat = categories.find((c) => c.id === Number(val));
                   setLines((prev) =>
                     prev.map((l, idx) =>
                       idx === i
                         ? {
                             ...l,
-                            category_id: Number(e.target.value),
+                            category_id: Number(val),
                             vat_rate: cat?.default_vat ?? l.vat_rate,
                             vat_treatment: cat?.vat_treatment ?? l.vat_treatment,
                           }
@@ -993,12 +987,11 @@ function SplitTransactionModal({
                     )
                   );
                 }}
-                className="w-full rounded border border-outline-variant px-2 py-1 text-xs"
-              >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>{c.code} · {c.name}</option>
-                ))}
-              </select>
+                allowEmpty={false}
+                showVat
+                compact
+                className="w-full"
+              />
             </div>
             <div className="sm:col-span-3">
               <input
