@@ -25,13 +25,13 @@ export function GoogleDriveBrowser({
   open,
   onClose,
   connectedEmail,
-  onSelectFile,
+  onSelectFiles,
   onDisconnected,
 }: {
   open: boolean;
   onClose: () => void;
   connectedEmail: string | null;
-  onSelectFile: (fileId: string, fileName: string) => void;
+  onSelectFiles: (files: Array<{ fileId: string; fileName: string }>) => void;
   onDisconnected: () => void;
 }) {
   const { notify } = useToast();
@@ -43,6 +43,7 @@ export function GoogleDriveBrowser({
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [loading, setLoading] = useState(false);
+  const [selected, setSelected] = useState<Map<string, string>>(new Map());
 
   const currentFolder = breadcrumbs[breadcrumbs.length - 1];
 
@@ -77,6 +78,10 @@ export function GoogleDriveBrowser({
     return () => controller.abort();
   }, [open, currentFolder.id, debouncedSearch]);
 
+  useEffect(() => {
+    if (!open) setSelected(new Map());
+  }, [open]);
+
   const handleDisconnect = async () => {
     try {
       await apiRequest('/api/drive/disconnect', { method: 'POST' });
@@ -93,6 +98,42 @@ export function GoogleDriveBrowser({
     if (mime === 'application/pdf' || name.toLowerCase().endsWith('.pdf')) return 'PDF';
     if (name.toLowerCase().endsWith('.xlsx')) return 'XLSX';
     return 'CSV';
+  };
+
+  const fileItems = items.filter((i) => !i.isFolder);
+  const allVisibleSelected =
+    fileItems.length > 0 && fileItems.every((f) => selected.has(f.id));
+
+  const toggleFile = (item: DriveItem) => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (next.has(item.id)) next.delete(item.id);
+      else next.set(item.id, item.name);
+      return next;
+    });
+  };
+
+  const toggleAllVisible = () => {
+    setSelected((prev) => {
+      const next = new Map(prev);
+      if (allVisibleSelected) {
+        for (const f of fileItems) next.delete(f.id);
+      } else {
+        for (const f of fileItems) next.set(f.id, f.name);
+      }
+      return next;
+    });
+  };
+
+  const commitSelection = () => {
+    if (selected.size === 0) return;
+    const list = Array.from(selected.entries()).map(([fileId, fileName]) => ({
+      fileId,
+      fileName,
+    }));
+    onSelectFiles(list);
+    setSelected(new Map());
+    onClose();
   };
 
   return (
@@ -139,27 +180,42 @@ export function GoogleDriveBrowser({
           </div>
         </div>
 
-        {/* Breadcrumbs */}
-        {!debouncedSearch.trim() && (
-          <nav aria-label="Google Drive folders" className="flex flex-wrap items-center gap-1 text-xs text-on-surface-variant">
-            {breadcrumbs.map((b, i) => (
-              <React.Fragment key={b.id}>
-                {i > 0 && <ChevronRight className="h-3.5 w-3.5" />}
-                <button
-                  type="button"
-                  onClick={() => setBreadcrumbs((prev) => prev.slice(0, i + 1))}
-                  className={
-                    i === breadcrumbs.length - 1
-                      ? 'font-semibold text-on-surface'
-                      : 'hover:text-primary hover:underline'
-                  }
-                >
-                  {b.name}
-                </button>
-              </React.Fragment>
-            ))}
-          </nav>
-        )}
+        {/* Breadcrumbs + Select all */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {!debouncedSearch.trim() ? (
+            <nav aria-label="Google Drive folders" className="flex flex-wrap items-center gap-1 text-xs text-on-surface-variant">
+              {breadcrumbs.map((b, i) => (
+                <React.Fragment key={b.id}>
+                  {i > 0 && <ChevronRight className="h-3.5 w-3.5" />}
+                  <button
+                    type="button"
+                    onClick={() => setBreadcrumbs((prev) => prev.slice(0, i + 1))}
+                    className={
+                      i === breadcrumbs.length - 1
+                        ? 'font-semibold text-on-surface'
+                        : 'hover:text-primary hover:underline'
+                    }
+                  >
+                    {b.name}
+                  </button>
+                </React.Fragment>
+              ))}
+            </nav>
+          ) : (
+            <span className="text-xs text-on-surface-variant">Search results</span>
+          )}
+
+          {fileItems.length > 0 && (
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-on-surface-variant">
+              <input
+                type="checkbox"
+                checked={allVisibleSelected}
+                onChange={toggleAllVisible}
+              />
+              Select all ({fileItems.length})
+            </label>
+          )}
+        </div>
 
         {/* File & Folder list */}
         <div className="max-h-96 overflow-y-auto rounded border border-outline-variant">
@@ -179,6 +235,16 @@ export function GoogleDriveBrowser({
                   className="flex items-center justify-between gap-3 px-3 py-2 text-sm hover:bg-surface-low/60"
                 >
                   <div className="flex min-w-0 items-center gap-2.5">
+                    {!item.isFolder ? (
+                      <input
+                        type="checkbox"
+                        aria-label={`Select ${item.name}`}
+                        checked={selected.has(item.id)}
+                        onChange={() => toggleFile(item)}
+                      />
+                    ) : (
+                      <span className="inline-block w-3.5 shrink-0" aria-hidden="true" />
+                    )}
                     {item.isFolder ? (
                       <Folder className="h-4 w-4 shrink-0 text-primary" />
                     ) : item.mimeType === 'application/pdf' ? (
@@ -227,12 +293,12 @@ export function GoogleDriveBrowser({
                       <button
                         type="button"
                         onClick={() => {
-                          onSelectFile(item.id, item.name);
+                          onSelectFiles([{ fileId: item.id, fileName: item.name }]);
                           onClose();
                         }}
-                        className="rounded bg-primary px-2.5 py-1 text-xs font-medium text-white hover:bg-primary-container"
+                        className="rounded border border-outline-variant bg-surface px-2.5 py-1 text-xs font-medium text-on-surface hover:bg-surface-low"
                       >
-                        Select
+                        Load
                       </button>
                     </div>
                   )}
@@ -242,18 +308,37 @@ export function GoogleDriveBrowser({
           )}
         </div>
 
-        {nextPageToken && (
-          <div className="text-center">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div>
+            {nextPageToken && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => loadFiles(nextPageToken)}
+                className="rounded border border-outline-variant bg-surface px-3.5 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-low disabled:opacity-60"
+              >
+                {loading ? 'Loading...' : 'Load more files'}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={loading}
-              onClick={() => loadFiles(nextPageToken)}
-              className="rounded border border-outline-variant bg-surface px-4 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-low disabled:opacity-60"
+              onClick={onClose}
+              className="rounded border border-outline-variant bg-surface px-3 py-1.5 text-xs font-medium text-on-surface hover:bg-surface-low"
             >
-              {loading ? 'Loading...' : 'Load more files'}
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={selected.size === 0}
+              onClick={commitSelection}
+              className="rounded bg-primary px-4 py-1.5 text-xs font-medium text-white hover:bg-primary-container disabled:opacity-50"
+            >
+              Load selected ({selected.size})
             </button>
           </div>
-        )}
+        </div>
       </div>
     </Modal>
   );
