@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ResponsiveContainer,
   BarChart,
@@ -12,6 +12,7 @@ import {
 import { AlertTriangle, ArrowRight, RefreshCw } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import { formatGBP, cn } from '../utils/format';
+import { getFiscalYearOptions } from '../utils/fiscalYear';
 import type { BankBalance } from '../types';
 
 interface StatsData {
@@ -29,25 +30,31 @@ interface StatsData {
   monthlyCashflow: Array<{ month: string; inflow_pence: number; outflow_pence: number }>;
 }
 
-function getCurrentYearOptions() {
-  const y = new Date().getFullYear();
-  return [
-    { label: `Calendar ${y}`, startDate: `${y}-01-01`, endDate: `${y}-12-31` },
-    { label: `UK Tax ${y - 1}/${String(y).slice(2)}`, startDate: `${y - 1}-04-06`, endDate: `${y}-04-05` },
-    { label: `UK Tax ${y}/${String(y + 1).slice(2)}`, startDate: `${y}-04-06`, endDate: `${y + 1}-04-05` },
-    { label: `Calendar ${y - 1}`, startDate: `${y - 1}-01-01`, endDate: `${y - 1}-12-31` },
-  ];
-}
-
 export function Dashboard() {
-  const periods = getCurrentYearOptions();
+  const navigate = useNavigate();
+  const [fyConfig, setFyConfig] = useState({ month: 4, day: 6 });
+  const periods = useMemo(
+    () => getFiscalYearOptions(fyConfig.month, fyConfig.day),
+    [fyConfig.month, fyConfig.day]
+  );
   const [periodIdx, setPeriodIdx] = useState(0);
   const [stats, setStats] = useState<StatsData | null>(null);
   const [balances, setBalances] = useState<BankBalance[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
-  const period = periods[periodIdx];
+  useEffect(() => {
+    apiRequest<Record<string, string>>('/api/settings')
+      .then((s) => {
+        setFyConfig({
+          month: Number(s.financial_year_start_month) || 4,
+          day: Number(s.financial_year_start_day) || 6,
+        });
+      })
+      .catch(() => {});
+  }, []);
+
+  const period = periods[periodIdx] ?? periods[0];
 
   const load = async (signal?: AbortSignal) => {
     setLoading(true);
@@ -82,6 +89,15 @@ export function Dashboard() {
     Inflow: Number((m.inflow_pence / 100).toFixed(2)),
     Outflow: Number((m.outflow_pence / 100).toFixed(2)),
   }));
+
+  const handleBarClick = (data: unknown) => {
+    const monthStr = (data as { month?: string } | null)?.month;
+    if (!monthStr) return;
+    const match = /^(\d{4})-(\d{2})$/.exec(monthStr);
+    if (match) {
+      navigate(`/transactions?year=${match[1]}&month=${match[2]}`);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -166,7 +182,7 @@ export function Dashboard() {
           )}
           {stats.pendingDuplicates > 0 && (
             <Link
-              to="/duplicates"
+              to="/statements?tab=duplicates"
               className="flex items-center justify-between rounded-lg border border-outline-variant bg-surface px-4 py-3 text-sm text-on-surface hover:bg-surface-low"
             >
               <span className="font-medium">{stats.pendingDuplicates} potential duplicates to review</span>
@@ -188,11 +204,18 @@ export function Dashboard() {
       {/* Cashflow Chart + Bank Balances */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         <div className="rounded-lg border border-outline-variant bg-surface p-4 lg:col-span-2">
-          <h3 className="mb-3 text-sm font-semibold text-on-surface">Monthly Cashflow (Gross GBP)</h3>
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-sm font-semibold text-on-surface">Monthly Cashflow (Gross GBP)</h3>
+            {chartData.length > 0 && (
+              <span className="text-[11px] text-on-surface-variant">
+                Click a bar to view that month&apos;s transactions
+              </span>
+            )}
+          </div>
           {chartData.length === 0 ? (
             <div className="flex h-64 items-center justify-center text-sm text-on-surface-variant">
               No transactions in this period yet.{' '}
-              <Link to="/import" className="ml-1 font-medium text-primary underline">
+              <Link to="/statements?tab=import" className="ml-1 font-medium text-primary underline">
                 Import a statement
               </Link>
             </div>
@@ -204,8 +227,20 @@ export function Dashboard() {
                   <XAxis dataKey="month" tick={{ fontSize: 12, fill: '#44474c' }} />
                   <YAxis tick={{ fontSize: 12, fill: '#44474c' }} />
                   <Tooltip formatter={(v) => `£${Number(v).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`} />
-                  <Bar dataKey="Inflow" fill="#316948" radius={[3, 3, 0, 0]} />
-                  <Bar dataKey="Outflow" fill="#041627" radius={[3, 3, 0, 0]} />
+                  <Bar
+                    dataKey="Inflow"
+                    fill="#316948"
+                    radius={[3, 3, 0, 0]}
+                    className="cursor-pointer"
+                    onClick={handleBarClick}
+                  />
+                  <Bar
+                    dataKey="Outflow"
+                    fill="#041627"
+                    radius={[3, 3, 0, 0]}
+                    className="cursor-pointer"
+                    onClick={handleBarClick}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>

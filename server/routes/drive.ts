@@ -55,23 +55,23 @@ driveRouter.get('/drive/callback', async (req, res) => {
   const errorParam = typeof req.query.error === 'string' ? req.query.error : '';
 
   if (errorParam) {
-    res.redirect('/import?drive=cancelled');
+    res.redirect('/statements?tab=import&drive=cancelled');
     return;
   }
 
   const verified = verifyOAuthState(state);
   if (!code || !verified || verified.uid !== req.user!.id) {
-    res.redirect('/import?drive=error');
+    res.redirect('/statements?tab=import&drive=error');
     return;
   }
 
   try {
     const redirectUri = getRedirectUri(originFromReq(req));
     await exchangeCodeForTokens(req.user!.id, code, redirectUri);
-    res.redirect('/import?drive=connected');
+    res.redirect('/statements?tab=import&drive=connected');
   } catch (err) {
     console.error('[drive callback]', err);
-    res.redirect('/import?drive=error');
+    res.redirect('/statements?tab=import&drive=error');
   }
 });
 

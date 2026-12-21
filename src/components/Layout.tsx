@@ -5,9 +5,7 @@ import {
   ArrowLeftRight,
   Tags,
   Sparkles,
-  UploadCloud,
   Files,
-  Copy,
   FileBarChart2,
   ReceiptText,
   Settings,
@@ -25,21 +23,22 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const NAV_ITEMS: NavItem[] = [
+const PRIMARY_NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/import', label: 'Import Statements', icon: UploadCloud },
-  { to: '/statements', label: 'Statement Register', icon: Files },
-  { to: '/duplicates', label: 'Duplicates', icon: Copy },
+  { to: '/statements', label: 'Statements', icon: Files },
   { to: '/reports', label: 'VAT & Reports', icon: FileBarChart2 },
   { to: '/invoices', label: 'Invoices & CRM', icon: ReceiptText },
+];
+
+const BOTTOM_NAV_ITEMS: NavItem[] = [
   { to: '/rules', label: 'Auto-Rules', icon: Sparkles },
   { to: '/categories', label: 'Nominal Codes', icon: Tags },
   { to: '/settings', label: 'Settings', icon: Settings },
 ];
 
 const PAGE_TITLES: Record<string, string> = Object.fromEntries(
-  NAV_ITEMS.map((item) => [item.to, item.label])
+  [...PRIMARY_NAV_ITEMS, ...BOTTOM_NAV_ITEMS].map((item) => [item.to, item.label])
 );
 
 export function Layout({
@@ -56,6 +55,33 @@ export function Layout({
   const [mobileOpen, setMobileOpen] = useState(false);
   const location = useLocation();
   const title = PAGE_TITLES[location.pathname] ?? 'UK Ledger Pro';
+
+  const renderNavItem = (item: NavItem) => {
+    const Icon = item.icon;
+    return (
+      <NavLink
+        key={item.to}
+        to={item.to}
+        end={item.to === '/'}
+        onClick={() => setMobileOpen(false)}
+        className={({ isActive }) =>
+          cn(
+            'flex items-center gap-2.5 rounded px-3 py-2 text-sm font-medium transition-colors',
+            isActive
+              ? 'bg-white/15 text-white'
+              : 'text-slate-300 hover:bg-white/10 hover:text-white'
+          )
+        }
+      >
+        {({ isActive }) => (
+          <>
+            <Icon className={cn('h-4 w-4 shrink-0', isActive ? 'text-white' : 'text-slate-400')} />
+            <span>{item.label}</span>
+          </>
+        )}
+      </NavLink>
+    );
+  };
 
   const sidebarContent = (
     <div className="flex h-full flex-col bg-primary text-on-primary">
@@ -81,33 +107,14 @@ export function Layout({
         </button>
       </div>
 
-      <nav aria-label="Main navigation" className="flex-1 space-y-0.5 overflow-y-auto px-2 py-3">
-        {NAV_ITEMS.map((item) => {
-          const Icon = item.icon;
-          return (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              end={item.to === '/'}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-2.5 rounded px-3 py-2 text-sm font-medium transition-colors',
-                  isActive
-                    ? 'bg-white/15 text-white'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                )
-              }
-            >
-              {({ isActive }) => (
-                <>
-                  <Icon className={cn('h-4 w-4 shrink-0', isActive ? 'text-white' : 'text-slate-400')} />
-                  <span>{item.label}</span>
-                </>
-              )}
-            </NavLink>
-          );
-        })}
+      <nav aria-label="Main navigation" className="flex flex-1 flex-col overflow-y-auto px-2 py-3">
+        <div className="space-y-0.5">{PRIMARY_NAV_ITEMS.map(renderNavItem)}</div>
+        <div className="mt-auto space-y-0.5 border-t border-white/10 pt-3">
+          <div className="px-3 pb-1 text-[10px] font-semibold tracking-wider text-on-primary-container uppercase">
+            Configuration
+          </div>
+          {BOTTOM_NAV_ITEMS.map(renderNavItem)}
+        </div>
       </nav>
 
       <div className="border-t border-white/10 p-3">

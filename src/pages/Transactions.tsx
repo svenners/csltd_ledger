@@ -12,6 +12,7 @@ import {
   Clock,
   FileText,
   MessageSquareText,
+  Tags,
 } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import { formatGBP, formatDateUK, poundsToPence, penceToPoundsInput, cn } from '../utils/format';
@@ -67,6 +68,7 @@ export function Transactions() {
 
   const statusFilter = searchParams.get('status') || 'all';
   const accountFilter = searchParams.get('account') || 'all';
+  const categoryFilter = searchParams.get('categoryId') || 'all';
   const yearFilter = searchParams.get('year') || 'all';
   const monthFilter = searchParams.get('month') || 'all';
   const statementFilter = searchParams.get('statementId') || 'all';
@@ -113,6 +115,7 @@ export function Transactions() {
     if (debouncedBankSearch.trim()) obj.bankSearch = debouncedBankSearch.trim();
     if (statusFilter && statusFilter !== 'all') obj.status = statusFilter;
     if (accountFilter && accountFilter !== 'all') obj.account = accountFilter;
+    if (categoryFilter && categoryFilter !== 'all') obj.categoryId = categoryFilter;
     if (yearFilter && yearFilter !== 'all') obj.year = yearFilter;
     if (monthFilter && monthFilter !== 'all') obj.month = monthFilter;
     if (statementFilter && statementFilter !== 'all') obj.statementId = statementFilter;
@@ -144,7 +147,7 @@ export function Transactions() {
     const controller = new AbortController();
     fetchTransactions(controller.signal);
     return () => controller.abort();
-  }, [page, statusFilter, accountFilter, yearFilter, monthFilter, statementFilter, debouncedSearch, debouncedBankSearch]);
+  }, [page, statusFilter, accountFilter, categoryFilter, yearFilter, monthFilter, statementFilter, debouncedSearch, debouncedBankSearch]);
 
   const handleCategoryChange = async (tx: Transaction, rawCatId: string) => {
     const category_id = rawCatId ? Number(rawCatId) : null;
@@ -303,6 +306,26 @@ export function Transactions() {
                   <option key={a.value} value={a.value}>{a.label}</option>
                 ))}
                 <option value="none">No Bank Account</option>
+              </select>
+            </label>
+
+            {/* Category */}
+            <label className="inline-flex items-center gap-1.5 rounded border border-outline-variant bg-surface px-2.5 py-1.5 text-xs">
+              <Tags className="h-3.5 w-3.5 text-on-surface-variant" />
+              <span className="font-semibold tracking-wider text-on-surface-variant uppercase text-[10px]">Category:</span>
+              <select
+                aria-label="Filter by category"
+                value={categoryFilter}
+                onChange={(e) => updateParams({ categoryId: e.target.value, page: '1' })}
+                className="max-w-[200px] bg-transparent font-medium text-on-surface focus:outline-none"
+              >
+                <option value="all">All Categories</option>
+                <option value="none">Uncategorized</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={String(c.id)}>
+                    {c.code} · {c.name}
+                  </option>
+                ))}
               </select>
             </label>
 

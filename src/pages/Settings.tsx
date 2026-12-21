@@ -4,6 +4,7 @@ import { apiRequest } from '../utils/api';
 import { formatGBP, penceToPoundsInput, poundsToPence } from '../utils/format';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
+import { describeFiscalYear, FISCAL_MONTH_OPTIONS } from '../utils/fiscalYear';
 import type { BankBalance } from '../types';
 
 export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (name: string) => void }) {
@@ -146,6 +147,42 @@ export function SettingsPage({ onCompanyNameChange }: { onCompanyNameChange: (na
           <div>
             <label htmlFor="set-prefix" className="mb-1 block text-xs font-medium">Invoice Prefix</label>
             <input id="set-prefix" value={settings.invoice_prefix ?? 'INV'} onChange={(e) => updateField('invoice_prefix', e.target.value)} className="w-full rounded border border-outline-variant px-3 py-1.5 text-sm font-mono" />
+          </div>
+          <div>
+            <label htmlFor="set-fy-month" className="mb-1 block text-xs font-medium">Fiscal Year Start Month</label>
+            <select
+              id="set-fy-month"
+              value={settings.financial_year_start_month ?? '4'}
+              onChange={(e) => updateField('financial_year_start_month', e.target.value)}
+              className="w-full rounded border border-outline-variant bg-surface px-3 py-1.5 text-sm"
+            >
+              {FISCAL_MONTH_OPTIONS.map((m) => (
+                <option key={m.value} value={m.value}>{m.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="set-fy-day" className="mb-1 block text-xs font-medium">Fiscal Year Start Day</label>
+            <div className="flex items-center gap-3">
+              <input
+                id="set-fy-day"
+                type="number"
+                min={1}
+                max={28}
+                value={settings.financial_year_start_day ?? '6'}
+                onChange={(e) => updateField('financial_year_start_day', e.target.value)}
+                className="w-24 rounded border border-outline-variant px-3 py-1.5 text-sm tabular-nums"
+              />
+              <span className="text-xs text-on-surface-variant">
+                Statutory year:{' '}
+                <strong className="text-on-surface">
+                  {describeFiscalYear(
+                    Number(settings.financial_year_start_month) || 4,
+                    Number(settings.financial_year_start_day) || 6
+                  )}
+                </strong>
+              </span>
+            </div>
           </div>
         </div>
       </form>

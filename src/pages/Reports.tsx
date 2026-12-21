@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Printer, Plus, Trash2, FileText } from 'lucide-react';
+import { Download, Printer, Plus, Trash2, FileText, ExternalLink } from 'lucide-react';
 import { apiRequest } from '../utils/api';
 import {
   formatGBP,
@@ -10,6 +10,7 @@ import {
   downloadCsv,
   cn,
 } from '../utils/format';
+import { getFiscalYearOptions } from '../utils/fiscalYear';
 import { useToast } from '../components/ui/Toast';
 import { Modal } from '../components/ui/Modal';
 import { ConfirmDialog, StatusBadge } from '../components/ui/ConfirmDialog';
@@ -37,23 +38,39 @@ interface BoxLine {
   gross_pence: number;
 }
 
-function getQuarterPreset() {
+function getQuarterPreset(fyStartMonth = 4, fyStartDay = 6) {
   const y = new Date().getFullYear();
+  const fyPresets = getFiscalYearOptions(fyStartMonth, fyStartDay)
+    .filter((o) => o.label.startsWith('FY '))
+    .map((o) => ({ label: `Statutory ${o.label}`, start: o.startDate, end: o.endDate }));
   return [
     { label: `Q1 ${y} (Jan–Mar)`, start: `${y}-01-01`, end: `${y}-03-31` },
     { label: `Q2 ${y} (Apr–Jun)`, start: `${y}-04-01`, end: `${y}-06-30` },
     { label: `Q3 ${y} (Jul–Sep)`, start: `${y}-07-01`, end: `${y}-09-30` },
     { label: `Q4 ${y} (Oct–Dec)`, start: `${y}-10-01`, end: `${y}-12-31` },
-    { label: `Full Year ${y}`, start: `${y}-01-01`, end: `${y}-12-31` },
+    ...fyPresets,
+    { label: `Calendar Year ${y}`, start: `${y}-01-01`, end: `${y}-12-31` },
   ];
 }
 
 export function Reports() {
   const { notify } = useToast();
-  const presets = getQuarterPreset();
+  const [fyConfig, setFyConfig] = useState({ month: 4, day: 6 });
+  const presets = getQuarterPreset(fyConfig.month, fyConfig.day);
   const [tab, setTab] = useState<'vat' | 'pnl'>('vat');
   const [startDate, setStartDate] = useState(presets[0].start);
   const [endDate, setEndDate] = useState(presets[0].end);
+
+  useEffect(() => {
+    apiRequest<Record<string, string>>('/api/settings')
+      .then((s) => {
+        setFyConfig({
+          month: Number(s.financial_year_start_month) || 4,
+          day: Number(s.financial_year_start_day) || 6,
+        });
+      })
+      .catch(() => {});
+  }, []);
 
   const [vat, setVat] = useState<VatReport | null>(null);
   const [pnl, setPnl] = useState<PnlData | null>(null);
@@ -193,6 +210,14 @@ export function Reports() {
               {vat.uncategorizedCount > 0 && (
                 <StatusBadge label={`${vat.uncategorizedCount} uncategorized excluded`} variant="warning" />
               )}
+              <a
+                href="https://mytaxdigital.co.uk/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="no-print inline-flex items-center gap-1.5 rounded border border-primary/30 bg-surface px-3 py-1.5 text-xs font-medium text-primary hover:bg-surface-low"
+              >
+                File via MyTaxDigital <ExternalLink className="h-3.5 w-3.5" />
+              </a>
               <button
                 type="button"
                 onClick={() => setShowPayModal(true)}

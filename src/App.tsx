@@ -8,9 +8,7 @@ import { Dashboard } from './pages/Dashboard';
 import { Transactions } from './pages/Transactions';
 import { Categories } from './pages/Categories';
 import { Rules } from './pages/Rules';
-import { ImportPage } from './pages/Import';
-import { Statements } from './pages/Statements';
-import { Duplicates } from './pages/Duplicates';
+import { StatementsHub } from './pages/StatementsHub';
 import { Reports } from './pages/Reports';
 import { Invoices } from './pages/Invoices';
 import { SettingsPage } from './pages/Settings';
@@ -73,9 +71,9 @@ export function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/transactions" element={<Transactions />} />
-              <Route path="/import" element={<ImportPage pdfAiEnabled={status.features.pdfAiEnabled} />} />
-              <Route path="/statements" element={<Statements />} />
-              <Route path="/duplicates" element={<Duplicates />} />
+              <Route path="/statements" element={<StatementsHub pdfAiEnabled={status.features.pdfAiEnabled} />} />
+              <Route path="/import" element={<Navigate to="/statements?tab=import" replace />} />
+              <Route path="/duplicates" element={<Navigate to="/statements?tab=duplicates" replace />} />
               <Route path="/reports" element={<Reports />} />
               <Route path="/invoices" element={<Invoices />} />
               <Route path="/rules" element={<Rules />} />

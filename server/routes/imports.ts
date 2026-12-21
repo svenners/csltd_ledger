@@ -276,8 +276,22 @@ importsRouter.post('/imports/commit', (req, res, next) => {
 });
 
 // --- Statement Register ---
+const STATEMENT_SORT_ALLOWLIST: Record<string, string> = {
+  period: 'COALESCE(s.period_end, s.period_start, \'\')',
+  uploaded: 's.uploaded_at',
+  filename: 's.filename',
+};
+
 importsRouter.get('/statements', (req, res) => {
   const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+  const sortByKey = String(req.query.sortBy || 'period');
+  const sortCol = STATEMENT_SORT_ALLOWLIST[sortByKey] ?? STATEMENT_SORT_ALLOWLIST.period;
+  const sortDir = String(req.query.sortOrder || 'desc').toLowerCase() === 'asc' ? 'ASC' : 'DESC';
+  const orderClause =
+    sortByKey === 'period' || !STATEMENT_SORT_ALLOWLIST[sortByKey]
+      ? `${sortCol} ${sortDir}, COALESCE(s.period_start, '') ${sortDir}, s.uploaded_at DESC`
+      : `${sortCol} ${sortDir}, s.uploaded_at DESC`;
+
   const db = getDb();
   const baseSelect = `
     SELECT s.*,
@@ -295,11 +309,215 @@ importsRouter.get('/statements', (req, res) => {
               OR COALESCE(ba.name, s.bank_name, '') LIKE ?
               OR COALESCE(s.sort_code, '') LIKE ?
               OR COALESCE(s.account_number, '') LIKE ?
-           ORDER BY s.uploaded_at DESC`
+           ORDER BY ${orderClause}`
         )
         .all(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`)
-    : db.prepare(`${baseSelect} ORDER BY s.uploaded_at DESC`).all();
+    : db.prepare(`${baseSelect} ORDER BY ${orderClause}`).all();
   res.json(rows);
+});
+
+importsRouter.get('/statements/:id/reconcile', (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    const db = getDb();
+    const stmt = db
+      .prepare(
+        `SELECT s.*, COALESCE(ba.name, s.bank_name) AS bank_name
+         FROM uploaded_statements s
+         LEFT JOIN bank_accounts ba
+           ON ba.sort_code = s.sort_code AND ba.account_number = s.account_number
+         WHERE s.id = ?`
+      )
+      .get(id) as
+      | {
+          id: number;
+          filename: string;
+          bank_name: string | null;
+          sort_code: string | null;
+          account_number: string | null;
+          period_start: string | null;
+          period_end: string | null;
+          opening_balance_pence: number | null;
+          closing_balance_pence: number | null;
+          row_count: number;
+          imported_count: number;
+          duplicate_count: number;
+          reconciliation_status: 'unchecked' | 'balanced' | 'mismatch';
+        }
+      | undefined;
+    if (!stmt) throw new HttpError(404, 'Statement not found');
+
+    const txSummary = db
+      .prepare(
+        `SELECT
+           COUNT(*) AS count,
+           COALESCE(SUM(amount_pence), 0) AS sum_pence,
+           COALESCE(SUM(CASE WHEN amount_pence > 0 THEN amount_pence ELSE 0 END), 0) AS inflow_pence,
+           COALESCE(SUM(CASE WHEN amount_pence < 0 THEN amount_pence ELSE 0 END), 0) AS outflow_pence,
+           COALESCE(SUM(CASE WHEN category_id IS NULL THEN 1 ELSE 0 END), 0) AS uncategorized_count,
+           MIN(date) AS min_date,
+           MAX(date) AS max_date
+         FROM transactions
+         WHERE statement_id = ?`
+      )
+      .get(id) as {
+      count: number;
+      sum_pence: number;
+      inflow_pence: number;
+      outflow_pence: number;
+      uncategorized_count: number;
+      min_date: string | null;
+      max_date: string | null;
+    };
+
+    const duplicates = db
+      .prepare(
+        `SELECT id, date, description, amount_pence, status
+         FROM imported_duplicates
+         WHERE statement_id = ?
+         ORDER BY date ASC, id ASC`
+      )
+      .all(id) as Array<{
+      id: number;
+      date: string;
+      description: string;
+      amount_pence: number;
+      status: string;
+    }>;
+
+    const pendingDuplicates = duplicates.filter((d) => d.status === 'pending');
+    const pendingDupSum = pendingDuplicates.reduce((s, d) => s + d.amount_pence, 0);
+    const allDupSum = duplicates.reduce((s, d) => s + d.amount_pence, 0);
+
+    const hasBalances =
+      stmt.opening_balance_pence !== null && stmt.closing_balance_pence !== null;
+    const expectedChangePence = hasBalances
+      ? stmt.closing_balance_pence! - stmt.opening_balance_pence!
+      : null;
+    const calculatedClosingPence = hasBalances
+      ? stmt.opening_balance_pence! + txSummary.sum_pence
+      : null;
+    const differencePence =
+      expectedChangePence !== null ? txSummary.sum_pence - expectedChangePence : null;
+
+    const reasons: Array<{ severity: 'error' | 'warning' | 'info'; message: string }> = [];
+
+    if (!hasBalances) {
+      reasons.push({
+        severity: 'info',
+        message:
+          'Opening and/or closing balances were not present in this statement file (common for CSV exports), so automatic balance verification could not run.',
+      });
+    } else if (Math.abs(differencePence!) <= 1) {
+      reasons.push({
+        severity: 'info',
+        message:
+          'Opening balance plus imported transactions matches the closing balance (within 1p rounding tolerance).',
+      });
+    } else {
+      const gap = -differencePence!; // What needs to be added to imported_sum to reach expected_change
+
+      if (pendingDuplicates.length > 0 && Math.abs(pendingDupSum - gap) <= 1) {
+        reasons.push({
+          severity: 'warning',
+          message: `Exact match found: ${pendingDuplicates.length} quarantined duplicate(s) sum to the exact missing difference. Review them in the Duplicates tab to restore any genuine transactions.`,
+        });
+      } else if (duplicates.length > 0 && Math.abs(allDupSum - gap) <= 1) {
+        reasons.push({
+          severity: 'warning',
+          message: `Exact match found: ${duplicates.length} duplicate(s) detected on import sum to the exact difference (some may have been dismissed).`,
+        });
+      } else if (pendingDuplicates.length > 0) {
+        reasons.push({
+          severity: 'warning',
+          message: `${pendingDuplicates.length} transaction(s) from this statement were quarantined as duplicates. They may explain part of the mismatch.`,
+        });
+      }
+
+      if (txSummary.count < stmt.imported_count) {
+        const missing = stmt.imported_count - txSummary.count;
+        reasons.push({
+          severity: 'error',
+          message: `${missing} transaction(s) originally imported from this statement are no longer linked (deleted or modified), reducing the current sum.`,
+        });
+      }
+
+      if (txSummary.count === 0 && stmt.row_count > 0) {
+        reasons.push({
+          severity: 'error',
+          message:
+            'No linked transactions currently exist for this statement (all were deleted or quarantined).',
+        });
+      }
+
+      const gapAbs = Math.abs(gap);
+      const exactMatchTx = db
+        .prepare(
+          `SELECT id, date, description, amount_pence
+           FROM transactions
+           WHERE statement_id = ? AND ABS(ABS(amount_pence) - ?) <= 1
+           LIMIT 3`
+        )
+        .all(id, gapAbs) as Array<{ id: number; date: string; description: string; amount_pence: number }>;
+
+      if (exactMatchTx.length > 0) {
+        const sample = exactMatchTx[0];
+        reasons.push({
+          severity: 'warning',
+          message: `A transaction matches this magnitude (${sample.date} · ${sample.description}) — check whether its sign (debit/credit) was reversed during PDF extraction.`,
+        });
+      }
+
+      const halfMatchTx = db
+        .prepare(
+          `SELECT id, date, description, amount_pence
+           FROM transactions
+           WHERE statement_id = ? AND ABS(ABS(amount_pence) * 2 - ?) <= 2
+           LIMIT 3`
+        )
+        .all(id, gapAbs) as Array<{ id: number; date: string; description: string; amount_pence: number }>;
+
+      if (halfMatchTx.length > 0) {
+        const sample = halfMatchTx[0];
+        reasons.push({
+          severity: 'error',
+          message: `Likely sign reversal: 2× "${sample.description}" (${sample.date}) equals the mismatch. Flipping a debit/credit sign causes double the amount in difference.`,
+        });
+      }
+
+      if (reasons.length === 0) {
+        reasons.push({
+          severity: 'error',
+          message:
+            'One or more rows from the original PDF/statement may have been missed during extraction, had an amount misread, or had an opening/closing balance parsed incorrectly. Compare against the original file.',
+        });
+      }
+    }
+
+    res.json({
+      statement: stmt,
+      summary: {
+        ...txSummary,
+        opening_balance_pence: stmt.opening_balance_pence,
+        closing_balance_pence: stmt.closing_balance_pence,
+        expected_change_pence: expectedChangePence,
+        calculated_closing_pence: calculatedClosingPence,
+        difference_pence: differencePence,
+        pending_duplicate_count: pendingDuplicates.length,
+        pending_duplicate_sum_pence: pendingDupSum,
+        all_duplicate_sum_pence: allDupSum,
+        status: !hasBalances
+          ? 'unchecked'
+          : Math.abs(differencePence!) <= 1
+            ? 'balanced'
+            : 'mismatch',
+      },
+      reasons,
+      duplicates,
+    });
+  } catch (err) {
+    next(err);
+  }
 });
 
 importsRouter.delete('/statements/:id', (req, res, next) => {
