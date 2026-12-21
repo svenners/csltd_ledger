@@ -451,6 +451,37 @@ function runMigrations(db: Database.Database): void {
         ALTER TABLE uploaded_statements ADD COLUMN drive_file_url TEXT;
       `,
     },
+    {
+      version: 6,
+      name: 'normalize_sort_codes',
+      run: (targetDb: Database.Database) => {
+        const format = (raw: string | null): string | null => {
+          if (!raw) return null;
+          const digits = raw.replace(/\D/g, '');
+          if (digits.length === 6) {
+            return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4, 6)}`;
+          }
+          return raw.trim() || null;
+        };
+
+        for (const table of ['transactions', 'uploaded_statements', 'imported_duplicates', 'bank_accounts']) {
+          const rows = targetDb
+            .prepare(`SELECT id, sort_code FROM ${table} WHERE sort_code IS NOT NULL`)
+            .all() as Array<{ id: number; sort_code: string }>;
+          const upd = targetDb.prepare(`UPDATE ${table} SET sort_code = ? WHERE id = ?`);
+          for (const row of rows) {
+            const norm = format(row.sort_code);
+            if (norm && norm !== row.sort_code) {
+              try {
+                upd.run(norm, row.id);
+              } catch {
+                // Skip if a UNIQUE constraint already has the normalized row in bank_accounts
+              }
+            }
+          }
+        }
+      },
+    },
   ];
 
   for (const m of migrations) {

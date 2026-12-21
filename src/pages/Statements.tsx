@@ -97,8 +97,17 @@ export function Statements() {
                   <tr key={s.id} className="hover:bg-surface-low/50">
                     <td className="px-3 py-2 font-medium text-on-surface">{s.filename}</td>
                     <td className="px-3 py-2"><StatusBadge label={s.file_format} /></td>
-                    <td className="px-3 py-2 text-xs text-on-surface-variant">
-                      {s.bank_name || '—'} {s.sort_code ? `(${s.sort_code})` : ''}
+                    <td className="px-3 py-2 text-xs">
+                      {s.bank_name || s.sort_code || s.account_number ? (
+                        <div>
+                          <div className="font-medium text-on-surface">{s.bank_name || 'Bank Account'}</div>
+                          <div className="font-mono text-[11px] text-on-surface-variant">
+                            {[s.sort_code, s.account_number].filter(Boolean).join(' · ') || '—'}
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-on-surface-variant">—</span>
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 text-xs tabular-nums text-on-surface-variant">
                       {formatDateUK(s.period_start)} – {formatDateUK(s.period_end)}

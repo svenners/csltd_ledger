@@ -15,6 +15,7 @@ import {
   type ColumnMapping,
 } from '../services/importParser.ts';
 import { parseBankPdfWithGemini } from '../services/bankPdfParser.ts';
+import { normalizeSortCode } from '../services/accounting.ts';
 import { HttpError } from '../types.ts';
 
 export const importsRouter = Router();
@@ -189,6 +190,9 @@ importsRouter.post('/imports/commit', (req, res, next) => {
     let importedCount = 0;
     let duplicateCount = 0;
 
+    const normalizedSort = normalizeSortCode(data.sortCode);
+    const trimmedAccount = data.accountNumber?.trim() || null;
+
     const commit = db.transaction(() => {
       const stmtInfo = db
         .prepare(
@@ -206,8 +210,8 @@ importsRouter.post('/imports/commit', (req, res, next) => {
           data.driveFileUrl ?? null,
           data.fileHash ?? null,
           data.bankName ?? null,
-          data.sortCode ?? null,
-          data.accountNumber ?? null,
+          normalizedSort,
+          trimmedAccount,
           periodStart,
           periodEnd,
           data.openingBalancePence ?? null,
@@ -235,8 +239,8 @@ importsRouter.post('/imports/commit', (req, res, next) => {
             tx.description,
             tx.amount_pence,
             data.bankName ?? null,
-            data.sortCode ?? null,
-            data.accountNumber ?? null,
+            normalizedSort,
+            trimmedAccount,
             statementId,
             tx.matched_transaction_id ?? null
           );
@@ -249,8 +253,8 @@ importsRouter.post('/imports/commit', (req, res, next) => {
             tx.suggested_category_id ?? null,
             tx.reference ?? null,
             data.bankName ?? null,
-            data.sortCode ?? null,
-            data.accountNumber ?? null,
+            normalizedSort,
+            trimmedAccount,
             statementId
           );
           importedCount += 1;
@@ -277,17 +281,23 @@ importsRouter.get('/statements', (req, res) => {
   const db = getDb();
   const baseSelect = `
     SELECT s.*,
+           COALESCE(ba.name, s.bank_name) AS bank_name,
            (SELECT COUNT(*) FROM transactions t WHERE t.statement_id = s.id) AS linked_tx_count
     FROM uploaded_statements s
+    LEFT JOIN bank_accounts ba
+      ON ba.sort_code = s.sort_code AND ba.account_number = s.account_number
   `;
   const rows = search
     ? db
         .prepare(
           `${baseSelect}
-           WHERE s.filename LIKE ? OR COALESCE(s.bank_name, '') LIKE ? OR COALESCE(s.account_number, '') LIKE ?
+           WHERE s.filename LIKE ?
+              OR COALESCE(ba.name, s.bank_name, '') LIKE ?
+              OR COALESCE(s.sort_code, '') LIKE ?
+              OR COALESCE(s.account_number, '') LIKE ?
            ORDER BY s.uploaded_at DESC`
         )
-        .all(`%${search}%`, `%${search}%`, `%${search}%`)
+        .all(`%${search}%`, `%${search}%`, `%${search}%`, `%${search}%`)
     : db.prepare(`${baseSelect} ORDER BY s.uploaded_at DESC`).all();
   res.json(rows);
 });

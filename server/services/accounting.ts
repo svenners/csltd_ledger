@@ -2,6 +2,21 @@ import type Database from 'better-sqlite3';
 import type { EffectiveLedgerLine, VatBoxSummary, VatTreatment, CategoryType } from '../types.ts';
 
 /**
+ * Normalizes a UK sort code to XX-XX-XX format when 6 digits are present.
+ * Returns null for empty/whitespace-only inputs.
+ */
+export function normalizeSortCode(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const digits = trimmed.replace(/\D/g, '');
+  if (digits.length === 6) {
+    return `${digits.slice(0, 2)}-${digits.slice(2, 4)}-${digits.slice(4, 6)}`;
+  }
+  return trimmed;
+}
+
+/**
  * Splits a gross amount in signed integer pence into { netPence, vatPence }.
  * Handles negative values (outflows/refunds) symmetrically with exact integer rounding.
  * Guarantees netPence + vatPence === grossPence.

@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import { GoogleGenAI, Type } from '@google/genai';
 import { config } from '../config.ts';
 import { HttpError } from '../types.ts';
-import { parseAmountToPence } from './accounting.ts';
+import { parseAmountToPence, normalizeSortCode } from './accounting.ts';
 import { normalizeDate } from './importParser.ts';
 
 export interface PdfExtractionResult {
@@ -161,8 +161,8 @@ Return JSON matching the requested schema:
 
   return {
     bankName: parsed.bankName ?? null,
-    sortCode: parsed.sortCode ?? null,
-    accountNumber: parsed.accountNumber ?? null,
+    sortCode: normalizeSortCode(parsed.sortCode),
+    accountNumber: parsed.accountNumber?.trim() || null,
     openingBalancePence,
     closingBalancePence,
     reconciliationStatus,

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { getDb } from '../db.ts';
-import { calculatePnl, calculateVatSummary } from '../services/accounting.ts';
+import { calculatePnl, calculateVatSummary, normalizeSortCode } from '../services/accounting.ts';
 import { HttpError } from '../types.ts';
 
 export const coreRouter = Router();
@@ -350,11 +350,13 @@ coreRouter.get('/transactions/filter-options', (_req, res) => {
   const accounts = db
     .prepare(
       `SELECT DISTINCT
-         COALESCE(bank_name, '') AS bank_name,
-         COALESCE(sort_code, '') AS sort_code,
-         COALESCE(account_number, '') AS account_number
-       FROM transactions
-       WHERE COALESCE(bank_name, '') != '' OR COALESCE(sort_code, '') != '' OR COALESCE(account_number, '') != ''
+         COALESCE(ba.name, t.bank_name, '') AS bank_name,
+         COALESCE(t.sort_code, '') AS sort_code,
+         COALESCE(t.account_number, '') AS account_number
+       FROM transactions t
+       LEFT JOIN bank_accounts ba
+         ON ba.sort_code = t.sort_code AND ba.account_number = t.account_number
+       WHERE COALESCE(t.bank_name, '') != '' OR COALESCE(t.sort_code, '') != '' OR COALESCE(t.account_number, '') != ''
        ORDER BY bank_name ASC, sort_code ASC, account_number ASC`
     )
     .all() as Array<{ bank_name: string; sort_code: string; account_number: string }>;
@@ -403,11 +405,15 @@ coreRouter.get('/transactions', (req, res) => {
 
   const rows = db
     .prepare(
-      `SELECT t.*, c.code AS category_code, c.name AS category_name, c.type AS category_type,
+      `SELECT t.*,
+              COALESCE(ba.name, t.bank_name) AS bank_name,
+              c.code AS category_code, c.name AS category_name, c.type AS category_type,
               COALESCE(t.vat_rate, c.default_vat, 0) AS effective_vat_rate,
               COALESCE(t.vat_treatment, c.vat_treatment, 'OUTSIDE_SCOPE') AS effective_vat_treatment
        FROM transactions t
        LEFT JOIN categories c ON c.id = t.category_id
+       LEFT JOIN bank_accounts ba
+         ON ba.sort_code = t.sort_code AND ba.account_number = t.account_number
        ${whereSql}
        ORDER BY ${sortBy} ${sortOrder}, t.id DESC
        LIMIT ? OFFSET ?`
@@ -479,8 +485,8 @@ coreRouter.post('/transactions', (req, res, next) => {
         is_reviewed: data.category_id ? 1 : 0,
         reference: data.reference ?? null,
         bank_name: data.bank_name ?? null,
-        sort_code: data.sort_code ?? null,
-        account_number: data.account_number ?? null,
+        sort_code: normalizeSortCode(data.sort_code),
+        account_number: data.account_number?.trim() || null,
         notes: data.notes ?? null,
       });
     res.status(201).json(getDb().prepare('SELECT * FROM transactions WHERE id = ?').get(info.lastInsertRowid));
@@ -621,7 +627,7 @@ coreRouter.patch('/transactions/:id', (req, res, next) => {
     if (data.description !== undefined) { sets.push('description = ?'); params.push(data.description); }
     if (data.reference !== undefined) { sets.push('reference = ?'); params.push(data.reference?.trim() || null); }
     if (data.bank_name !== undefined) { sets.push('bank_name = ?'); params.push(data.bank_name?.trim() || null); }
-    if (data.sort_code !== undefined) { sets.push('sort_code = ?'); params.push(data.sort_code?.trim() || null); }
+    if (data.sort_code !== undefined) { sets.push('sort_code = ?'); params.push(normalizeSortCode(data.sort_code)); }
     if (data.account_number !== undefined) { sets.push('account_number = ?'); params.push(data.account_number?.trim() || null); }
     if (data.is_reviewed !== undefined) { sets.push('is_reviewed = ?'); params.push(data.is_reviewed ? 1 : 0); }
 
