@@ -109,7 +109,40 @@ export function clearSessionCookie(res: Response): void {
   });
 }
 
+export function resolveProxyAuthUser(req: Request): AuthUser | null {
+  if (!config.trustProxyAuth) return null;
+  const rawEmail = String(req.headers['x-auth-user-email'] || '').trim().toLowerCase();
+  if (!rawEmail || !rawEmail.includes('@')) return null;
+
+  const rawName = String(req.headers['x-auth-user-name'] || '').trim() || rawEmail.split('@')[0];
+  const rawRole = String(req.headers['x-auth-user-role'] || '').trim().toLowerCase() || 'admin';
+  const db = getDb();
+
+  let user = db
+    .prepare('SELECT id, email, name, role FROM users WHERE email = ?')
+    .get(rawEmail) as AuthUser | undefined;
+
+  if (!user) {
+    const unusableHash = hashPassword(crypto.randomBytes(32).toString('hex'));
+    const info = db
+      .prepare('INSERT INTO users (email, name, password_hash, role) VALUES (?, ?, ?, ?)')
+      .run(rawEmail, rawName, unusableHash, rawRole);
+    user = { id: Number(info.lastInsertRowid), email: rawEmail, name: rawName, role: rawRole };
+  } else if (user.role !== rawRole || user.name !== rawName) {
+    db.prepare('UPDATE users SET name = ?, role = ? WHERE id = ?').run(rawName, rawRole, user.id);
+    user = { ...user, name: rawName, role: rawRole };
+  }
+
+  return user;
+}
+
 export function requireAuth(req: Request, _res: Response, next: NextFunction): void {
+  const proxyUser = resolveProxyAuthUser(req);
+  if (proxyUser) {
+    req.user = proxyUser;
+    return next();
+  }
+
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[config.cookieName];
   if (!token) {

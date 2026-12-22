@@ -46,7 +46,13 @@ export function App() {
   }, []);
 
   const handleLogout = async () => {
-    await apiRequest('/api/auth/logout', { method: 'POST' }).catch(() => {});
+    const res = await apiRequest<{ success?: boolean; redirectTo?: string }>('/api/auth/logout', {
+      method: 'POST',
+    }).catch(() => null);
+    if (res?.redirectTo) {
+      window.location.href = res.redirectTo;
+      return;
+    }
     checkAuth();
   };
 

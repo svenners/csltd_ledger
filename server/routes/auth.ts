@@ -7,6 +7,7 @@ import {
   createSessionToken,
   hashPassword,
   parseCookies,
+  resolveProxyAuthUser,
   setSessionCookie,
   verifyPassword,
   verifySessionToken,
@@ -29,6 +30,19 @@ const loginSchema = z.object({
 
 authRouter.get('/status', (req, res) => {
   const db = getDb();
+  const proxyUser = resolveProxyAuthUser(req);
+  if (proxyUser) {
+    res.json({
+      needsSetup: false,
+      authenticated: true,
+      user: proxyUser,
+      features: {
+        pdfAiEnabled: Boolean(config.geminiApiKey),
+      },
+    });
+    return;
+  }
+
   const userCount = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c;
   const cookies = parseCookies(req.headers.cookie);
   const token = cookies[config.cookieName];
@@ -101,5 +115,8 @@ authRouter.post('/login', authRateLimit(15), (req, res, next) => {
 
 authRouter.post('/logout', (_req, res) => {
   clearSessionCookie(res);
-  res.json({ success: true });
+  res.json({
+    success: true,
+    redirectTo: config.trustProxyAuth ? '/logout' : undefined,
+  });
 });

@@ -19,6 +19,7 @@ services:
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      TRUST_PROXY_AUTH: ${TRUST_PROXY_AUTH:-false}
     volumes:
       - uk_ledger_data:/app/data
 
