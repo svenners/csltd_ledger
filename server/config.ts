@@ -57,5 +57,6 @@ export const config = {
   googleClientId: process.env.GOOGLE_CLIENT_ID?.trim() || '',
   googleClientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() || '',
   seedDemoData: process.env.SEED_DEMO_DATA === 'true',
+  trustProxyAuth: process.env.TRUST_PROXY_AUTH === 'true',
   maxUploadBytes: 10 * 1024 * 1024, // 10 MB
 };
