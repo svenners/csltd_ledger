@@ -52,7 +52,7 @@ jobs:
             set -euo pipefail
             cd ~/uk-ledger-v2
             git pull --ff-only origin main
-            docker compose up -d --build
+            docker compose up -d --build --wait
             docker image prune -f
             docker compose ps
-            curl --retry 10 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:3000/api/health
+            curl --retry 20 --retry-delay 2 --retry-all-errors -fsS http://127.0.0.1:3000/api/health
